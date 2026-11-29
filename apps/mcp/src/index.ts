@@ -7,6 +7,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { createOAuthVerifier, isAuthorized, parseCallerTokens } from "./auth";
 import { CrmClient } from "./crmClient";
 import { safeError } from "./redact";
+import { handleSellbirdWebhook } from "./sellbird";
 import { createCrmMcpServer } from "./server";
 
 function required(name: string): string {
@@ -94,6 +95,33 @@ const server = createServer(async (req, res) => {
 				bearer_methods_supported: ["header"],
 				scopes_supported: ["crm:read", "crm:write", "offline_access"],
 			});
+			return;
+		}
+
+
+		if (url.pathname === "/webhooks/sellbird") {
+			if (req.method !== "POST") {
+				json(res, 405, { error: "method_not_allowed" });
+				return;
+			}
+			const secret = process.env.SELLBIRD_WEBHOOK_SECRET?.trim();
+			const businessUnit = process.env.SELLBIRD_BUSINESS_UNIT?.trim();
+			if (!secret || !businessUnit) {
+				json(res, 503, { error: "integration_not_configured" });
+				return;
+			}
+			const rawBody = await readRawBody(req);
+			const outcome = await handleSellbirdWebhook(
+				rawBody,
+				{
+					signature: headerValue(req.headers["sellbird-signature"]),
+					event: headerValue(req.headers["sellbird-event"]),
+					delivery: headerValue(req.headers["sellbird-delivery"]),
+				},
+				client,
+				{ secret, businessUnit },
+			);
+			json(res, outcome.status, outcome.body);
 			return;
 		}
 
