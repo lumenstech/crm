@@ -1,7 +1,11 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { CrmClient } from "./crmClient";
-import type { IngestSignalInput, SellbirdProspectImportInput } from "./schemas";
+import type {
+	IngestSignalInput,
+	SellbirdProspectImportInput,
+	SignalPayloadValue,
+} from "./schemas";
 
 const SIGNATURE_WINDOW_MS = 300_000;
 const email = z.string().trim().email().max(320);
@@ -15,7 +19,10 @@ const excludedStatuses = new Set([
 ]);
 const sellbirdPerson = z.object({
 	id: z.string().max(160).optional(),
-	email,
+	email: z
+		.union([email, z.literal("")])
+		.nullable()
+		.optional(),
 	name: z.string().max(320).nullable().optional(),
 	company: z.string().max(320).nullable().optional(),
 	stage: z.string().max(160).nullable().optional(),
@@ -31,15 +38,19 @@ const sellbirdEvent = z.object({
 		"stage.changed",
 	]),
 	created_at: z.string().max(80).optional(),
-	data: z.object({
-		person: sellbirdPerson.optional(),
-		intent: z.string().max(160).optional(),
-		conversation_id: z.string().max(320).optional(),
-		needs_you: z.boolean().optional(),
-		from: z.string().max(160).optional(),
-		to: z.string().max(160).optional(),
-		meeting: z.object({ starts_at: z.string().max(80).nullable().optional() }).optional(),
-	}).passthrough().optional(),
+	data: z
+		.object({
+			person: sellbirdPerson.optional(),
+			intent: z.string().max(160).optional(),
+			conversation_id: z.string().max(320).optional(),
+			needs_you: z.boolean().optional(),
+			from: z.string().max(160).optional(),
+			to: z.string().max(160).optional(),
+			meeting: z
+				.object({ starts_at: z.string().max(80).nullable().optional() })
+				.optional(),
+		})
+		.optional(),
 });
 
 const ingestReceipt = z.object({
@@ -56,7 +67,7 @@ const ingestReceipt = z.object({
 });
 
 function confirmIngestReceipt(
-	receipt: unknown,
+	receipt: SignalPayloadValue,
 	expectedSourceIds: string[],
 	expectedBusinessUnit: string,
 ) {
@@ -100,18 +111,22 @@ export function verifySellbirdSignature(
 	if (
 		!Number.isSafeInteger(seconds) ||
 		Math.abs(now - seconds * 1000) > SIGNATURE_WINDOW_MS
-	) return false;
+	)
+		return false;
 	const supplied = Buffer.from(match[2] ?? "", "hex");
-	const expected = createHmac("sha256", secret).update(String(seconds)).update(".").update(body).digest();
+	const expected = createHmac("sha256", secret)
+		.update(String(seconds))
+		.update(".")
+		.update(body)
+		.digest();
 	return (
-		supplied.length === expected.length &&
-		timingSafeEqual(supplied, expected)
+		supplied.length === expected.length && timingSafeEqual(supplied, expected)
 	);
 }
 
 function observedAt(value: string | undefined): string | undefined {
 	if (!value) return undefined;
-	const withZone = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : value + "Z";
+	const withZone = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : `${value}Z`;
 	const time = Date.parse(withZone);
 	return Number.isFinite(time) ? new Date(time).toISOString() : undefined;
 }
@@ -124,7 +139,8 @@ function externalUrl(value: string | undefined): string | null {
 			!["https:", "http:"].includes(url.protocol) ||
 			url.username ||
 			url.password
-		) return null;
+		)
+			return null;
 		return url.toString();
 	} catch {
 		return null;
@@ -176,7 +192,7 @@ export function prepareSellbirdProspects(input: SellbirdProspectImportInput) {
 		signals.push({
 			source: "sellbird",
 			sourceType: "prospect",
-			sourceId: "prospect:" + createHash("sha256").update(address).digest("hex"),
+			sourceId: `prospect:${createHash("sha256").update(address).digest("hex")}`,
 			sourceUrl: url,
 			observedAt: observedAt(row.created_at),
 			entity: row.company_name.trim(),
@@ -184,7 +200,9 @@ export function prepareSellbirdProspects(input: SellbirdProspectImportInput) {
 			tags: ["sellbird", "verified", "review-required"],
 			payload: {
 				company: row.company_name.trim(),
-				domain: url ? new URL(url).hostname.toLowerCase().replace(/^www\./, "") : null,
+				domain: url
+					? new URL(url).hostname.toLowerCase().replace(/^www\./, "")
+					: null,
 				website: url,
 				email: address,
 				firstName: row.first_name.trim() || null,
@@ -195,7 +213,6 @@ export function prepareSellbirdProspects(input: SellbirdProspectImportInput) {
 				seniority: row.seniority.trim() || null,
 				origin: row.source.trim() || null,
 				sellbirdStatus: row.status.trim() || null,
-				personalizationUntrusted: row.personalization.trim().slice(0, 2000) || null,
 				emailStatus: "verified",
 				requiresHumanReview: true,
 				sendApproved: false,
@@ -264,18 +281,22 @@ export async function handleSellbirdWebhook(
 	}
 	const person = item.data?.person;
 	if (!person) return { status: 400, body: { error: "invalid_person" } };
-	const details = item.type === "reply.received"
-		? {
-			replyIntent: item.data?.intent ?? null,
-			conversationId: item.data?.conversation_id ?? null,
-			needsHuman: item.data?.needs_you ?? true,
-			replyTextStored: false,
-		}
-		: item.type === "meeting.booked"
-			? { meetingStartsAt: item.data?.meeting?.starts_at ?? null }
-			: item.type === "stage.changed"
-				? { fromStage: item.data?.from ?? null, toStage: item.data?.to ?? null }
-				: {};
+	const details: IngestSignalInput["payload"] =
+		item.type === "reply.received"
+			? {
+					replyIntent: item.data?.intent ?? null,
+					conversationId: item.data?.conversation_id ?? null,
+					needsHuman: item.data?.needs_you ?? true,
+					replyTextStored: false,
+				}
+			: item.type === "meeting.booked"
+				? { meetingStartsAt: item.data?.meeting?.starts_at ?? null }
+				: item.type === "stage.changed"
+					? {
+							fromStage: item.data?.from ?? null,
+							toStage: item.data?.to ?? null,
+						}
+					: {};
 	const signal: IngestSignalInput = {
 		source: "sellbird",
 		sourceType: item.type,
@@ -285,7 +306,7 @@ export async function handleSellbirdWebhook(
 		tags: ["sellbird", "human-review", item.type],
 		payload: {
 			personId: person.id ?? null,
-			email: person.email.toLowerCase(),
+			email: person.email?.toLowerCase() || null,
 			personName: person.name ?? null,
 			company: person.company ?? null,
 			stage: person.stage ?? null,
@@ -296,8 +317,15 @@ export async function handleSellbirdWebhook(
 			...details,
 		},
 	};
-	const receipt = await client.ingestSignal({ businessUnit: config.businessUnit, signal });
-	const confirmed = confirmIngestReceipt(receipt, [signal.sourceId], config.businessUnit);
+	const receipt = await client.ingestSignal({
+		businessUnit: config.businessUnit,
+		signal,
+	});
+	const confirmed = confirmIngestReceipt(
+		receipt,
+		[signal.sourceId],
+		config.businessUnit,
+	);
 	return {
 		status: 200,
 		body: {

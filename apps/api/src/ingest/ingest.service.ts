@@ -68,7 +68,14 @@ export class IngestService {
 	) {}
 
 	async signal(input: IngestSignalInput): Promise<IngestSignalOutput> {
-		const [businessUnit] = await this.db.$queryRaw<BusinessUnitRow[]>`
+		return this.saveSignal(input, this.db);
+	}
+
+	private async saveSignal(
+		input: IngestSignalInput,
+		db: Pick<Db, "$queryRaw">,
+	): Promise<IngestSignalOutput> {
+		const [businessUnit] = await db.$queryRaw<BusinessUnitRow[]>`
 			SELECT id, enabled FROM business_unit WHERE key = ${input.project} LIMIT 1
 		`;
 		if (!businessUnit)
@@ -77,15 +84,6 @@ export class IngestService {
 			throw new BadRequestException(
 				`Business unit is disabled: ${input.project}.`,
 			);
-
-		const [existing] = await this.db.$queryRaw<SourceRecordRow[]>`
-			SELECT id FROM source_record
-			WHERE "businessUnitId" = ${businessUnit.id}
-				AND "sourceSystem" = ${input.source}
-				AND "sourceType" = ${input.sourceType}
-				AND "sourceId" = ${input.sourceId}
-			LIMIT 1
-		`;
 
 		const observedAt = input.observedAt
 			? new Date(input.observedAt)
@@ -101,9 +99,9 @@ export class IngestService {
 			tags: input.tags,
 			ingested_at: new Date().toISOString(),
 		});
-		const sourceRecordId = existing?.id ?? randomUUID();
+		const sourceRecordId = randomUUID();
 
-		const [saved] = await this.db.$queryRaw<SourceRecordRow[]>`
+		const [insertedOrUpdated] = await db.$queryRaw<SourceRecordRow[]>`
 			INSERT INTO source_record (
 				id, "businessUnitId", "sourceSystem", "sourceType", "sourceId",
 				"sourceUrl", "observedAt", payload, "createdAt"
@@ -117,20 +115,34 @@ export class IngestService {
 				"sourceUrl" = EXCLUDED."sourceUrl",
 				"observedAt" = EXCLUDED."observedAt",
 				payload = EXCLUDED.payload
+			WHERE EXCLUDED."sourceSystem" <> 'sellbird'
 			RETURNING id
 		`;
+		const [saved] = insertedOrUpdated
+			? [insertedOrUpdated]
+			: await db.$queryRaw<SourceRecordRow[]>`
+				SELECT id FROM source_record
+				WHERE "businessUnitId" = ${businessUnit.id}
+					AND "sourceSystem" = ${input.source}
+					AND "sourceType" = ${input.sourceType}
+					AND "sourceId" = ${input.sourceId}
+				LIMIT 1
+			`;
 		if (!saved)
 			throw new Error("Signal ingest did not return a source record.");
 		return {
 			status: "accepted",
 			sourceRecordId: saved.id,
 			project: input.project,
-			deduplicated: Boolean(existing),
+			deduplicated: saved.id !== sourceRecordId,
 			promoted: false,
 		};
 	}
 
 	async batch(input: IngestSignalBatchInput): Promise<IngestSignalBatchOutput> {
+		if (input.signals.some((signal) => signal.source === "sellbird")) {
+			return this.sellbirdBatch(input);
+		}
 		const items: IngestSignalBatchOutput["items"] = [];
 		for (const signal of input.signals) {
 			try {
@@ -166,6 +178,50 @@ export class IngestService {
 		};
 	}
 
+	private async sellbirdBatch(
+		input: IngestSignalBatchInput,
+	): Promise<IngestSignalBatchOutput> {
+		const items: IngestSignalBatchOutput["items"] = [];
+		try {
+			await this.db.$transaction(async (tx) => {
+				for (const signal of input.signals) {
+					const receipt = await this.saveSignal(
+						{ ...signal, project: input.project },
+						tx,
+					);
+					items.push({
+						sourceId: signal.sourceId,
+						status: "accepted",
+						sourceRecordId: receipt.sourceRecordId,
+						deduplicated: receipt.deduplicated,
+						error: null,
+					});
+				}
+			});
+		} catch {
+			return {
+				project: input.project,
+				accepted: 0,
+				deduplicated: 0,
+				failed: input.signals.length,
+				items: input.signals.map((signal) => ({
+					sourceId: signal.sourceId,
+					status: "failed",
+					sourceRecordId: null,
+					deduplicated: false,
+					error: "Sellbird batch was rejected.",
+				})),
+			};
+		}
+		return {
+			project: input.project,
+			accepted: items.length,
+			deduplicated: items.filter((item) => item.deduplicated).length,
+			failed: 0,
+			items,
+		};
+	}
+
 	async inbox(input: SignalInboxInput): Promise<SignalInboxOutput> {
 		const rows = await this.db.$queryRaw<InboxRow[]>`
 			SELECT
@@ -194,6 +250,8 @@ export class IngestService {
 			FROM source_record sr
 			JOIN business_unit bu ON bu.id = sr."businessUnitId"
 			WHERE (${input.project ?? null}::text IS NULL OR bu.key = ${input.project ?? null})
+				AND (${input.source ?? null}::text IS NULL OR sr."sourceSystem" = ${input.source ?? null})
+				AND (${input.sourceId ?? null}::text IS NULL OR sr."sourceId" = ${input.sourceId ?? null})
 				AND (${input.minScore ?? null}::float IS NULL OR COALESCE(
 					NULLIF(sr.payload->>'signal_score','')::float,
 					NULLIF(sr.payload->'metadata'->>'fit_score','')::float, 0

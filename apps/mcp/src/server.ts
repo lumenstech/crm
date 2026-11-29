@@ -1,6 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CrmClient } from "./crmClient";
-import { importSellbirdProspects } from "./sellbird";
 import {
 	associateRecordWithBusinessUnitInput,
 	createBusinessUnitOpportunityInput,
@@ -18,6 +17,7 @@ import {
 	searchCrmInput,
 	sellbirdProspectImportInput,
 } from "./schemas";
+import { importSellbirdProspects } from "./sellbird";
 
 function result(value: SignalPayloadValue) {
 	const text = JSON.stringify(value, null, 2);

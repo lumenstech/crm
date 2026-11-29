@@ -16,6 +16,7 @@ export default defineAgent({
 		agentId: z.string().min(1),
 		versionId: z.string().min(1),
 	}),
+	modelContextWindowTokens: DEFAULT_AGENT_MODEL.contextWindowTokens,
 	limits: {
 		maxInputTokensPerSession: 100_000,
 		maxOutputTokensPerSession: 10_000,
