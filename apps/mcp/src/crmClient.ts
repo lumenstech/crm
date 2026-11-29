@@ -76,6 +76,14 @@ export class CrmClient {
 		});
 	}
 
+
+	ingestSignals(input: IngestLeadsInput) {
+		return this.request("/rest/ingest/signals/batch", {
+			method: "POST",
+			body: { project: input.businessUnit, signals: input.signals },
+		});
+	}
+
 	async ingestLeads(input: IngestLeadsInput) {
 		const batch = z
 			.object({
