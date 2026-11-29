@@ -23,6 +23,7 @@ sys.modules["sellbird.send_hooks"] = hooks
 root = pathlib.Path(__file__).resolve().parents[1] / "src" / "sellbird_compcrm" / "__init__.py"
 spec = importlib.util.spec_from_file_location("sellbird_compcrm", root)
 bridge = importlib.util.module_from_spec(spec)
+sys.modules["sellbird_compcrm"] = bridge
 spec.loader.exec_module(bridge)
 
 
@@ -59,9 +60,10 @@ class SellbirdCompCrmTests(unittest.TestCase):
             self.assertEqual(bridge._endpoint()[2], "data-gear")
 
     def test_hold_blocks_every_send(self):
-        result = asyncio.run(bridge.require_crm_approval(types.SimpleNamespace(item={})))
+        with patch.dict(os.environ, {}, clear=True):
+            result = asyncio.run(bridge.require_crm_approval(types.SimpleNamespace(item={})))
         self.assertIsInstance(result, Hold)
-        self.assertIn("human approval", result.reason)
+        self.assertIn("disabled", result.reason)
 
     def test_registers_sync_and_send_gate(self):
         names = []
