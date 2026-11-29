@@ -6,7 +6,7 @@ import os
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
-from sellbird.send_hooks import Hold
+from .outreach import require_crm_approval, reconcile_outbox
 
 PROSPECTS_PER_TICK = 300
 BATCH_SIZE = 100
@@ -102,11 +102,16 @@ def _post(endpoint, key, business_unit, signals):
     )
     with urlopen(request, timeout=15) as response:
         result = json.load(response)
-    if not isinstance(result, dict) or result.get("failed", 1) != 0:
-        raise RuntimeError("Comp CRM rejected a Sellbird signal batch")
+    if (not isinstance(result, dict) or result.get("project") != business_unit
+            or result.get("failed") != 0 or result.get("accepted") != len(signals)
+            or not isinstance(result.get("items"), list)
+            or len(result["items"]) != len(signals)
+            or {item.get("sourceId") for item in result["items"]} != {signal["sourceId"] for signal in signals}
+            or any(item.get("status") != "accepted" for item in result["items"])):
+        raise RuntimeError("Comp CRM rejected or did not confirm a Sellbird signal batch")
 
 
-async def sync(ctx):
+async def sync_prospects(ctx):
     global _cursor
     destination = _endpoint()
     if destination is None:
@@ -130,8 +135,12 @@ async def sync(ctx):
     _cursor = (start + count) % len(rows)
 
 
-async def require_crm_approval(check):
-    return Hold("COMP CRM integration holds sending until CRM preflight, reservation, and human approval are verified")
+async def sync(ctx):
+    try:
+        await sync_prospects(ctx)
+    finally:
+        if _endpoint() is not None:
+            await reconcile_outbox(ctx)
 
 
 def install(registry):
