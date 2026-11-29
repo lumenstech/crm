@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.19.0](https://github.com/lumenstech/crm/compare/v1.18.1...v1.19.0) (2026-11-29)
+
+
+### Features
+
+* **mcp:** integrate Sellbird prospect intake and guarded outreach ([c6e35d0](https://github.com/lumenstech/crm/commit/c6e35d02d3ec8866563be7f47dd72c2f883e4d0b))
+
+
+### Fixes
+
+* guard Sellbird intake and approved CRM outreach ([1744cb2](https://github.com/lumenstech/crm/commit/1744cb29beba32991a94fd01db4a8876a926f1fa))
+
 ## [1.18.1](https://github.com/lumenstech/crm/compare/v1.18.0...v1.18.1) (2026-10-12)
 
 
