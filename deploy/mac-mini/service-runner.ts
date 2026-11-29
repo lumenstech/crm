@@ -63,6 +63,8 @@ for (const name of [
 	"META_APP_SECRET",
 	"WHATSAPP_APP_SECRET",
 	"WHATSAPP_BUSINESS_UNIT",
+	"SELLBIRD_WEBHOOK_SECRET",
+	"SELLBIRD_BUSINESS_UNIT",
 ] as const) {
 	const value = process.env[name]?.trim();
 	if (value) mcpEnvironment[name] = value;

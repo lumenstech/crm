@@ -74,3 +74,6 @@ jobs:
       - run: bun run lint:slop
 
       - run: bun run test
+
+      - name: Test Sellbird extension
+        run: python3 -m unittest discover -s integrations/sellbird-compcrm/test -p 'test_*.py'

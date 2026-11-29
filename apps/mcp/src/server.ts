@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CrmClient } from "./crmClient";
+import { importSellbirdProspects } from "./sellbird";
 import {
 	associateRecordWithBusinessUnitInput,
 	createBusinessUnitOpportunityInput,
@@ -15,6 +16,7 @@ import {
 	reserveOutreachInput,
 	type SignalPayloadValue,
 	searchCrmInput,
+	sellbirdProspectImportInput,
 } from "./schemas";
 
 function result(value: SignalPayloadValue) {
@@ -134,6 +136,22 @@ export function createCrmMcpServer(client: CrmClient): McpServer {
 		},
 		async (input) =>
 			result(await client.ingestLeads(ingestLeadsInput.parse(input))),
+	);
+
+	server.registerTool(
+		"import_sellbird_prospects",
+		{
+			description:
+				"Review or ingest up to 100 verified Sellbird prospect rows into the CRM signal inbox for an explicit business unit. Dry-run by default. No sends, contact creation, or agent execution.",
+			inputSchema: sellbirdProspectImportInput.shape,
+		},
+		async (input) =>
+			result(
+				await importSellbirdProspects(
+					sellbirdProspectImportInput.parse(input),
+					client,
+				),
+			),
 	);
 
 	server.registerTool(
