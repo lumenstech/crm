@@ -18,7 +18,7 @@ previous_sha="$(git rev-parse HEAD)"
 echo "Previous production SHA: $previous_sha"
 
 echo "Fetching $SOURCE_REF from $SOURCE_REMOTE"
-git fetch --prune "$SOURCE_REMOTE" "$SOURCE_REF"
+git fetch --prune -- "$SOURCE_REMOTE" "$SOURCE_REF"
 target_sha="$(git rev-parse FETCH_HEAD)"
 
 if [ -n "$EXPECTED_HEAD" ] && [ "$target_sha" != "$EXPECTED_HEAD" ]; then
@@ -78,6 +78,7 @@ health_check() {
 }
 
 rollback() {
+  trap - ERR
   echo "Deployment failed; rolling back to $previous_sha"
   git checkout --detach "$previous_sha"
   bun install --frozen-lockfile
@@ -87,18 +88,24 @@ rollback() {
   echo "Rollback completed."
 }
 
+apply_migrations() {
+  if bun run db:deploy; then
+    return 0
+  fi
+  local status_output
+  status_output="$(cd packages/db && bunx prisma migrate status)" || true
+  if ! grep -q "Database schema is up to date" <<<"$status_output"; then
+    echo "Migration deployment failed and the database is not confirmed up to date."
+    return 4
+  fi
+  echo "Migration deployment lock was unavailable; migration status is up to date."
+}
+
 trap rollback ERR
 
 git checkout --detach "$target_sha"
 bun install --frozen-lockfile
-if ! bun run db:deploy; then
-	status_output="$(cd packages/db && bunx prisma migrate status)"
-	if ! grep -q "Database schema is up to date" <<<"$status_output"; then
-		echo "Migration deployment failed and the database is not confirmed up to date."
-		exit 4
-	fi
-	echo "Migration deployment lock was unavailable; migration status is up to date."
-fi
+apply_migrations
 bun run build
 restart_services
 sleep 3
