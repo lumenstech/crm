@@ -6,14 +6,9 @@ import os
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
+from .config import DENIED_STATUSES, LIMITS
 from .outreach import require_crm_approval, reconcile_outbox
 
-PROSPECTS_PER_TICK = 300
-BATCH_SIZE = 100
-DENIED_STATUSES = frozenset({
-    "opted_out", "unsubscribed", "bounced",
-    "do_not_contact", "blocked", "spam_complaint",
-})
 _cursor = 0
 
 
@@ -100,7 +95,7 @@ def _post(endpoint, key, business_unit, signals):
         },
         method="POST",
     )
-    with urlopen(request, timeout=15) as response:
+    with urlopen(request, timeout=LIMITS.crm_http_timeout_seconds) as response:
         result = json.load(response)
     if (not isinstance(result, dict) or result.get("project") != business_unit
             or result.get("failed") != 0 or result.get("accepted") != len(signals)
@@ -126,12 +121,12 @@ async def sync_prospects(ctx):
     if not rows:
         return
     start = _cursor % len(rows)
-    count = min(PROSPECTS_PER_TICK, len(rows))
+    count = min(LIMITS.prospects_per_tick, len(rows))
     selected = [rows[(start + index) % len(rows)] for index in range(count)]
     signals = [signal for row in selected if (signal := _signal(row)) is not None]
     endpoint, key, business_unit = destination
-    for i in range(0, len(signals), BATCH_SIZE):
-        await asyncio.to_thread(_post, endpoint, key, business_unit, signals[i:i + BATCH_SIZE])
+    for i in range(0, len(signals), LIMITS.batch_size):
+        await asyncio.to_thread(_post, endpoint, key, business_unit, signals[i:i + LIMITS.batch_size])
     _cursor = (start + count) % len(rows)
 
 
