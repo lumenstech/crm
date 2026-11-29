@@ -138,7 +138,6 @@ export function createCrmMcpServer(client: CrmClient): McpServer {
 			result(await client.ingestLeads(ingestLeadsInput.parse(input))),
 	);
 
-
 	server.registerTool(
 		"import_sellbird_prospects",
 		{
@@ -146,7 +145,13 @@ export function createCrmMcpServer(client: CrmClient): McpServer {
 				"Review or ingest up to 100 verified Sellbird prospect rows into the CRM signal inbox for an explicit business unit. Dry-run by default. No sends, contact creation, or agent execution.",
 			inputSchema: sellbirdProspectImportInput.shape,
 		},
-		async (input) => result(await importSellbirdProspects(sellbirdProspectImportInput.parse(input), client)),
+		async (input) =>
+			result(
+				await importSellbirdProspects(
+					sellbirdProspectImportInput.parse(input),
+					client,
+				),
+			),
 	);
 
 	server.registerTool(
