@@ -7,6 +7,7 @@ import {
 	prepareSellbirdProspects,
 	verifySellbirdSignature,
 } from "../src/sellbird";
+import { parseSellbirdWebhookSecrets } from "../src/sellbird-webhook-config";
 
 const sample = {
 	email: "Buyer@Example.com",
@@ -110,6 +111,34 @@ describe("Sellbird prospect intake", () => {
 });
 
 describe("Sellbird webhook ingestion", () => {
+	it("accepts a PartWall signature only under the PartWall configuration", async () => {
+		const body = Buffer.from('{"id":"evt-partwall","type":"test.ping"}');
+		const headers = {
+			signature: signed(body).signature,
+			event: "test.ping",
+			delivery: "evt-partwall",
+		};
+		const secrets = parseSellbirdWebhookSecrets(
+			'{"partwall":"test-secret","energybms":"other-secret"}',
+			"legacy-secret",
+		);
+		const client = {
+			async ingestSignal() {
+				throw new Error("A ping must not write to CRM");
+			},
+		};
+		for (const [businessUnit, secret] of secrets) {
+			const result = await handleSellbirdWebhook(
+				body,
+				headers,
+				client,
+				{ businessUnit, secret },
+				signed(body).now,
+			);
+			expect(result.status).toBe(businessUnit === "partwall" ? 200 : 401);
+		}
+	});
+
 	it("accepts signed replies without recording untrusted email body or sending", async () => {
 		const event = {
 			id: "evt-123",
