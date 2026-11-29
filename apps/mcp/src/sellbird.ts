@@ -5,7 +5,14 @@ import type { IngestSignalInput, SellbirdProspectImportInput } from "./schemas";
 
 const SIGNATURE_WINDOW_MS = 300_000;
 const email = z.string().trim().email().max(320);
-const excludedStatuses = new Set(["opted_out", "unsubscribed", "bounced", "do_not_contact", "blocked", "spam_complaint"]);
+const excludedStatuses = new Set([
+	"opted_out",
+	"unsubscribed",
+	"bounced",
+	"do_not_contact",
+	"blocked",
+	"spam_complaint",
+]);
 const sellbirdPerson = z.object({
 	id: z.string().max(160).optional(),
 	email,
@@ -16,7 +23,13 @@ const sellbirdPerson = z.object({
 });
 const sellbirdEvent = z.object({
 	id: z.string().trim().min(1).max(160),
-	type: z.enum(["test.ping", "lead.created", "reply.received", "meeting.booked", "stage.changed"]),
+	type: z.enum([
+		"test.ping",
+		"lead.created",
+		"reply.received",
+		"meeting.booked",
+		"stage.changed",
+	]),
 	created_at: z.string().max(80).optional(),
 	data: z.object({
 		person: sellbirdPerson.optional(),
@@ -30,36 +43,42 @@ const sellbirdEvent = z.object({
 });
 
 const ingestReceipt = z.object({
-  project: z.string(),
-  accepted: z.number().int().nonnegative(),
-  failed: z.number().int().nonnegative(),
-  items: z.array(z.object({
-    sourceId: z.string(),
-    status: z.enum(["accepted", "failed"]),
-    deduplicated: z.boolean(),
-  })),
+	project: z.string(),
+	accepted: z.number().int().nonnegative(),
+	failed: z.number().int().nonnegative(),
+	items: z.array(
+		z.object({
+			sourceId: z.string(),
+			status: z.enum(["accepted", "failed"]),
+			deduplicated: z.boolean(),
+		}),
+	),
 });
 
 function confirmIngestReceipt(
-  receipt: unknown,
-  expectedSourceIds: string[],
-  expectedBusinessUnit: string,
+	receipt: unknown,
+	expectedSourceIds: string[],
+	expectedBusinessUnit: string,
 ) {
-  const parsed = ingestReceipt.safeParse(receipt);
-  if (!parsed.success) throw new Error("COMP CRM did not return a valid ingestion receipt.");
-  const value = parsed.data;
-  const expected = new Set(expectedSourceIds);
-  if (
-    value.project !== expectedBusinessUnit ||
-    value.failed !== 0 ||
-    value.accepted !== expected.size ||
-    value.items.length !== expected.size ||
-    value.items.some((row) => row.status !== "accepted" || !expected.has(row.sourceId)) ||
-    new Set(value.items.map((row) => row.sourceId)).size !== expected.size
-  ) {
-    throw new Error("COMP CRM rejected one or more Sellbird source signals.");
-  }
-  return value;
+	const parsed = ingestReceipt.safeParse(receipt);
+	if (!parsed.success) {
+		throw new Error("COMP CRM did not return a valid ingestion receipt.");
+	}
+	const value = parsed.data;
+	const expected = new Set(expectedSourceIds);
+	if (
+		value.project !== expectedBusinessUnit ||
+		value.failed !== 0 ||
+		value.accepted !== expected.size ||
+		value.items.length !== expected.size ||
+		value.items.some(
+			(row) => row.status !== "accepted" || !expected.has(row.sourceId),
+		) ||
+		new Set(value.items.map((row) => row.sourceId)).size !== expected.size
+	) {
+		throw new Error("COMP CRM rejected one or more Sellbird source signals.");
+	}
+	return value;
 }
 
 export type SellbirdWebhookHeaders = {
@@ -78,10 +97,16 @@ export function verifySellbirdSignature(
 	const match = /^t=(\d{10}),v1=([a-f0-9]{64})$/i.exec(header.trim());
 	if (!match) return false;
 	const seconds = Number(match[1]);
-	if (!Number.isSafeInteger(seconds) || Math.abs(now - seconds * 1000) > SIGNATURE_WINDOW_MS) return false;
+	if (
+		!Number.isSafeInteger(seconds) ||
+		Math.abs(now - seconds * 1000) > SIGNATURE_WINDOW_MS
+	) return false;
 	const supplied = Buffer.from(match[2] ?? "", "hex");
 	const expected = createHmac("sha256", secret).update(String(seconds)).update(".").update(body).digest();
-	return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+	return (
+		supplied.length === expected.length &&
+		timingSafeEqual(supplied, expected)
+	);
 }
 
 function observedAt(value: string | undefined): string | undefined {
@@ -95,7 +120,11 @@ function externalUrl(value: string | undefined): string | null {
 	if (!value) return null;
 	try {
 		const url = new URL(value);
-		if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) return null;
+		if (
+			!["https:", "http:"].includes(url.protocol) ||
+			url.username ||
+			url.password
+		) return null;
 		return url.toString();
 	} catch {
 		return null;
@@ -104,7 +133,13 @@ function externalUrl(value: string | undefined): string | null {
 
 export function prepareSellbirdProspects(input: SellbirdProspectImportInput) {
 	const signals: IngestSignalInput[] = [];
-	const skipped = { unverified: 0, optedOut: 0, invalidEmail: 0, missingCompany: 0, duplicate: 0 };
+	const skipped = {
+		unverified: 0,
+		optedOut: 0,
+		invalidEmail: 0,
+		missingCompany: 0,
+		duplicate: 0,
+	};
 	const seen = new Set<string>();
 	for (const row of input.prospects) {
 		const address = row.email.trim().toLowerCase();
@@ -131,8 +166,13 @@ export function prepareSellbirdProspects(input: SellbirdProspectImportInput) {
 		seen.add(address);
 		const url = externalUrl(row.website);
 		const scoreValue = Number(row.score);
-		const score = row.score.trim() !== "" && Number.isFinite(scoreValue) && scoreValue >= 0 && scoreValue <= 100
-			? scoreValue : null;
+		const score =
+			row.score.trim() !== "" &&
+			Number.isFinite(scoreValue) &&
+			scoreValue >= 0 &&
+			scoreValue <= 100
+				? scoreValue
+				: null;
 		signals.push({
 			source: "sellbird",
 			sourceType: "prospect",
@@ -183,7 +223,11 @@ export async function importSellbirdProspects(
 		businessUnit: input.businessUnit,
 		signals: prepared.signals,
 	});
-	confirmIngestReceipt(result, prepared.signals.map((item) => item.sourceId), input.businessUnit);
+	confirmIngestReceipt(
+		result,
+		prepared.signals.map((item) => item.sourceId),
+		input.businessUnit,
+	);
 	return {
 		dryRun: false,
 		businessUnit: input.businessUnit,
