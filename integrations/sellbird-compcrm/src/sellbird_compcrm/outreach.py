@@ -53,15 +53,16 @@ async def _init_table(db):
     await db.commit()
 
 
-async def _has_reservation(state, outbox_id):
+async def _get_reservation(state, outbox_id):
     from sellbird import storage
 
     async with storage.connect(state.db_path) as db:
         await _init_table(db)
         async with db.execute(
-            "SELECT reservation_id FROM compcrm_outreach WHERE outbox_id = ?", (outbox_id,)
+            "SELECT reservation_id, message_hash FROM compcrm_outreach WHERE outbox_id = ?",
+            (outbox_id,),
         ) as cursor:
-            return await cursor.fetchone() is not None
+            return await cursor.fetchone()
 
 
 async def _save_reservation(state, outbox_id, reservation_id, message_hash):
@@ -100,14 +101,20 @@ async def require_crm_approval(check):
         "opted_out", "replied", "meeting", "closed", "lost", "contacted"
     ):
         return Hold("The recipient is not eligible for a new message.")
-    if item.get("status") == "approved":
-        return None
-    if item.get("status") != "sending":
-        return Hold("This message has not been claimed for sending.")
     if not item.get("id"):
         return Hold("Sellbird did not provide a stable message ID.")
-    if await _has_reservation(check.state, item["id"]):
-        return Hold("A previous CRM reservation exists. Review before retrying.")
+    if item.get("status") not in ("approved", "sending"):
+        return Hold("Only approved or claimed messages can pass the CRM send gate.")
+    try:
+        saved = await _get_reservation(check.state, item["id"])
+    except Exception:
+        return Hold("The CRM reservation record is unavailable.")
+    if item.get("status") == "sending":
+        if saved is None or saved[1] != _message_hash(item):
+            return Hold("The claimed message does not match its approved CRM reservation.")
+        return None
+    if saved is not None:
+        return Hold("A CRM reservation exists. Review the message before retrying.")
     try:
         base, key, business_unit = _credentials()
         company = str(getattr(prospect, "company", "") or "").strip()
