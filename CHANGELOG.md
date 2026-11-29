@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.0](https://github.com/lumenstech/crm/compare/v1.19.0...v1.20.0) (2026-11-29)
+
+
+### Features
+
+* **mcp:** add separate Sellbird webhooks for business units ([7518d56](https://github.com/lumenstech/crm/commit/7518d56b462179b0331560ab82dec3cd24cc41f6))
+
 ## [1.19.0](https://github.com/lumenstech/crm/compare/v1.18.1...v1.19.0) (2026-11-29)
 
 
