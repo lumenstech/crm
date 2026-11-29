@@ -98,7 +98,6 @@ const server = createServer(async (req, res) => {
 			return;
 		}
 
-
 		if (url.pathname === "/webhooks/sellbird") {
 			if (req.method !== "POST") {
 				json(res, 405, { error: "method_not_allowed" });
