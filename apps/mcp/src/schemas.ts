@@ -188,7 +188,6 @@ export type ListRecordInteractionsInput = z.infer<
 	typeof listRecordInteractionsInput
 >;
 
-
 const sellbirdText = z.string().trim().max(2000).default("");
 export const sellbirdProspect = z.object({
 	email: z.string().trim().max(320),
@@ -201,7 +200,10 @@ export const sellbirdProspect = z.object({
 	industry: sellbirdText,
 	personalization: z.string().max(8000).default(""),
 	email_status: sellbirdText,
-	score: z.union([z.string().trim().max(2000), z.number().finite()]).transform(String).default(""),
+	score: z
+		.union([z.string().trim().max(2000), z.number().finite()])
+		.transform(String)
+		.default(""),
 	seniority: sellbirdText,
 	source: sellbirdText,
 	status: sellbirdText,
@@ -212,7 +214,9 @@ export const sellbirdProspectImportInput = z.object({
 	prospects: z.array(sellbirdProspect).min(1).max(100),
 	dryRun: z.boolean().default(true),
 });
-export type SellbirdProspectImportInput = z.infer<typeof sellbirdProspectImportInput>;
+export type SellbirdProspectImportInput = z.infer<
+	typeof sellbirdProspectImportInput
+>;
 
 export const historicalEmailSource = z.enum(["gmail", "outlook", "purelymail"]);
 const historicalEmailParticipant = z
