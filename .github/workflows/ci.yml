@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
@@ -75,5 +76,12 @@ jobs:
 
       - run: bun run test
 
+      - run: bun run build
+
       - name: Test Sellbird extension
-        run: python3 -m unittest discover -s integrations/sellbird-compcrm/test -p 'test_*.py'
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/sellbird"
+          "${RUNNER_TEMP}/sellbird/bin/python" -m pip install \
+            "sellbird @ git+https://github.com/ethanplusai/sellbird.git@8c743f1c475f61f7b2c04e50501cf6938a126ed6" \
+            ./integrations/sellbird-compcrm
+          "${RUNNER_TEMP}/sellbird/bin/python" -m unittest discover -s integrations/sellbird-compcrm/test -p 'test_*.py'

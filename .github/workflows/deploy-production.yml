@@ -36,8 +36,9 @@ jobs:
       - name: Deploy guarded revision
         env:
           COMP_CRM_PROD_DIR: /Users/danny/Documents/Codex/comp-ai-crm-release-migration
-          EXPECTED_HEAD: ${{ inputs.expected_head }}
+          EXPECTED_HEAD: ${{ inputs.expected_head || github.sha }}
+          SOURCE_REF: ${{ inputs.source_ref || github.ref_name }}
         run: |
           set -euo pipefail
           chmod +x ops/macos/deploy-comp-crm-production.sh
-          ops/macos/deploy-comp-crm-production.sh "${{ inputs.source_ref }}"
+          ops/macos/deploy-comp-crm-production.sh "$SOURCE_REF"

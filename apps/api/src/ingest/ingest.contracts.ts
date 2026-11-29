@@ -69,6 +69,7 @@ export const ingestSignalBatchOutput = z.object({
 export const signalInboxInput = z.object({
 	project: z.string().trim().min(1).max(96).optional(),
 	source: z.string().trim().min(1).max(96).optional(),
+	sourceId: z.string().trim().min(1).max(320).optional(),
 	minScore: z.number().min(0).max(100).optional(),
 	status: z.enum(["all", "unresolved", "mapped"]).default("unresolved"),
 	limit: z.number().int().min(1).max(200).default(50),

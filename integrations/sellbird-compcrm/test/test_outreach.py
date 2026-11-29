@@ -1,127 +1,146 @@
-import asyncio
-import importlib.util
-import pathlib
-import sys
-import types
+import os
+import tempfile
 import unittest
-from types import SimpleNamespace
-from unittest.mock import patch, AsyncMock
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock, patch
 
-repo = pathlib.Path(__file__).resolve().parents[1]
-sellbird = types.ModuleType("sellbird")
-sellbird.__path__ = []
-hooks = types.ModuleType("sellbird.send_hooks")
+from sellbird.agents.sender import Sender
+from sellbird.config import EnvConfig, SellbirdConfig
+from sellbird.extensions import TickContext
+from sellbird.integrations.mail_provider import SendResult
+from sellbird.models.prospect import Prospect
+from sellbird.state import StateManager
+from sellbird_compcrm.config import DATA_GEAR_SENDER, DATA_GEAR_SIGNATURE
+from sellbird_compcrm.outreach import reconcile_outbox
 
-
-class Hold:
-    def __init__(self, reason):
-        self.reason = reason
-
-
-hooks.Hold = Hold
-sys.modules["sellbird"] = sellbird
-sys.modules["sellbird.send_hooks"] = hooks
-pkg = types.ModuleType("sellbird_compcrm")
-pkg.__path__ = [str(repo / "src" / "sellbird_compcrm")]
-pkg._endpoint = lambda: ("http://127.0.0.1:3101/rest/ingest/signals/batch", "crm_key", "data-gear")
-sys.modules["sellbird_compcrm"] = pkg
-spec = importlib.util.spec_from_file_location("sellbird_compcrm.outreach", repo / "src" / "sellbird_compcrm" / "outreach.py")
-bridge = importlib.util.module_from_spec(spec)
-sys.modules["sellbird_compcrm.outreach"] = bridge
-spec.loader.exec_module(bridge)
+ENV = {
+    "COMP_CRM_BASE_URL": "http://localhost:3101",
+    "COMP_CRM_API_KEY": "crm_local_test",
+    "SELLBIRD_BUSINESS_UNIT": "data-gear",
+    "SELLBIRD_CRM_SEND_ENABLED": "true",
+    "SELLBIRD_CRM_SENDER_IDENTITY": DATA_GEAR_SENDER,
+}
 
 
-def check(status="approved", approved_by="you", kind="sequence", email_status="verified", provider="gmail", mailbox=""):
-    item = {
-        "status": status, "approved_by": approved_by, "kind": kind, "step": 1,
-        "mailbox_id": mailbox, "id": "outbox-123", "to_email": "buyer@example.org",
-        "subject": "Hello", "body": "Can we talk?",
-    }
-    persona = SimpleNamespace(email="sales@data-gear.com")
-    config = SimpleNamespace(channels=SimpleNamespace(email=SimpleNamespace(provider=provider)), persona=persona)
-    prospect = SimpleNamespace(email_status=email_status, company="Example Corp", status="new")
-    return SimpleNamespace(item=item, config=config, prospect=prospect, state=SimpleNamespace(db_path="test"))
+class OutreachTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.db_path = str(Path(folder.name) / "sellbird.db")
+        self.state = StateManager(self.db_path)
+        await self.state.init_db()
+        self.config = SellbirdConfig.model_validate({
+            "persona": {
+                "name": "Danny Ramroop", "email": "sales@data-gear.com", "company": "Data-Gear",
+                "role": "Engineering", "linkedin": "", "tone": "direct",
+            },
+            "product": {
+                "name": "Test product", "description": "", "pricing": "",
+                "key_benefits": [], "objection_responses": {},
+            },
+            "icp": {"industries": [], "company_size": "", "titles": [], "geography": []},
+        })
+        self.config.channels.email.provider = "smtp"
+        self.config.channels.email.require_approval = True
+        self.sender = Sender(brain=None, state=self.state, config=self.config, env=EnvConfig())
+        self.provider = Mock()
+        self.provider.name = "smtp"
+        self.provider.send_email = AsyncMock(return_value=SendResult(
+            ok=True, message_id="<controlled@example.com>", thread_ref="controlled",
+        ))
+        self.sender.provider = self.provider
+        self.sender.send_pacing = False
+        qualification = patch("sellbird_compcrm.outreach._crm_qualified_company", return_value="company-123")
+        self.qualification = qualification.start()
+        self.addCleanup(qualification.stop)
 
+    async def queue(self, email, status="pending_review", approved_by="", signature=True):
+        prospect_id = await self.state.add_prospect(Prospect(
+            first_name="Alex", last_name="Buyer", company="Example Corp",
+            email=email, email_status="verified", email_verified=True,
+        ))
+        body = "Would you like to talk?"
+        if signature:
+            body += "\n\n" + DATA_GEAR_SIGNATURE
+        return await self.state.add_outbox_item(
+            prospect_id=prospect_id, to_email=email, subject="Hello", body=body,
+            send_at=(datetime.now(timezone.utc) - timedelta(days=1)).replace(tzinfo=None).isoformat(),
+            status=status, approved_by=approved_by,
+        )
 
-class OutreachTests(unittest.TestCase):
-    def test_disabled_by_default(self):
-        with patch.dict("os.environ", {}, clear=True):
-            verdict = asyncio.run(bridge.require_crm_approval(check(status="sending")))
-        self.assertIsInstance(verdict, Hold)
+    async def test_human_approval_claim_reservation_and_restart_reconciliation(self):
+        item = await self.queue("controlled@example.com")
+        paths = []
 
-    def test_sender_and_approval_restrictions(self):
-        config = {
-            "SELLBIRD_CRM_SEND_ENABLED": "true",
-            "SELLBIRD_CRM_SENDER_IDENTITY": "Danny Ramroop <sales@data-gear.com>",
-        }
-        for item in [
-            check(approved_by="autopilot"), check(provider="instantly"),
-            check(mailbox="extra"), check(email_status="risky"), check(kind="reply"),
-        ]:
-            with patch.dict("os.environ", config, clear=True):
-                verdict = asyncio.run(bridge.require_crm_approval(item))
-            self.assertIsInstance(verdict, Hold)
-
-    def test_approved_email_creates_crm_reservation(self):
-        config = {
-            "SELLBIRD_CRM_SEND_ENABLED": "true",
-            "SELLBIRD_CRM_SENDER_IDENTITY": "Danny Ramroop <sales@data-gear.com>",
-        }
-        calls = []
-        def post(base, key, path, payload):
-            calls.append((path, payload))
+        def crm_post(base, key, path, body):
+            paths.append(path)
             if path.endswith("preflight"):
                 return {"status": "CLEAR_NEW_ACCOUNT", "newOutreachPermitted": True}
-            return {"status": "RESERVED", "reservationId": "r-123"}
-        with patch.dict("os.environ", config, clear=True), patch.object(bridge, "_crm_post", side_effect=post):
-            with patch.object(bridge, "_get_reservation", new=AsyncMock(return_value=None)):
-                with patch.object(bridge, "_save_reservation", new=AsyncMock()) as save:
-                    verdict = asyncio.run(bridge.require_crm_approval(check(status="approved")))
-        self.assertIsNone(verdict)
-        self.assertEqual([path for path, _ in calls], ["/rest/outreach/preflight", "/rest/outreach/reserve"])
-        self.assertFalse(calls[1][1]["approvedCrossBusinessContact"])
-        self.assertEqual(calls[1][1]["idempotencyKey"], "sellbird:outbox-123")
-        self.assertEqual(save.await_args.args[1:3], ("outbox-123", "r-123"))
+            if path.endswith("reserve"):
+                self.assertEqual(body["idempotencyKey"], f"sellbird:{item}")
+                self.assertEqual(body["companyId"], "company-123")
+                self.assertFalse(body["approvedCrossBusinessContact"])
+                return {"status": "RESERVED", "reservationId": "r-123"}
+            self.assertEqual(body["reservationId"], "r-123")
+            self.assertEqual(body["providerMessageId"], "<controlled@example.com>")
+            return {"status": "SENT"}
 
-    def test_suppression_halts_before_reservation(self):
-        config = {
-            "SELLBIRD_CRM_SEND_ENABLED": "true",
-            "SELLBIRD_CRM_SENDER_IDENTITY": "Danny Ramroop <sales@data-gear.com>",
-        }
-        calls = []
-        def post(base, key, path, payload):
-            calls.append(path)
-            return {"status": "SUPPRESSED", "newOutreachPermitted": False}
-        with patch.dict("os.environ", config, clear=True), patch.object(bridge, "_crm_post", side_effect=post):
-            with patch.object(bridge, "_get_reservation", new=AsyncMock(return_value=False)):
-                verdict = asyncio.run(bridge.require_crm_approval(check(status="approved")))
-        self.assertIsInstance(verdict, Hold)
-        self.assertEqual(calls, ["/rest/outreach/preflight"])
+        with patch.dict(os.environ, ENV, clear=True), patch("sellbird_compcrm.outreach._crm_post", side_effect=crm_post):
+            await self.sender._drain_due()
+            self.provider.send_email.assert_not_called()
+            self.assertEqual(paths, [])
+            await self.state.approve_outbox(item)
+            await self.sender._drain_due()
+            self.provider.send_email.assert_awaited_once()
+            self.assertEqual(paths, ["/rest/outreach/preflight", "/rest/outreach/reserve"])
+            restarted = TickContext(config=self.config, state=StateManager(self.db_path))
+            await reconcile_outbox(restarted)
+            await reconcile_outbox(restarted)
 
-    def test_claimed_message_requires_exact_prior_reservation(self):
-        config = {
-            "SELLBIRD_CRM_SEND_ENABLED": "true",
-            "SELLBIRD_CRM_SENDER_IDENTITY": "Danny Ramroop <sales@data-gear.com>",
-        }
-        claim = check(status="sending")
-        digest = bridge._message_hash(claim.item)
-        with patch.dict("os.environ", config, clear=True):
-            with patch.object(bridge, "_get_reservation", new=AsyncMock(return_value=("r-123", digest))):
-                self.assertIsNone(asyncio.run(bridge.require_crm_approval(claim)))
-            with patch.object(bridge, "_get_reservation", new=AsyncMock(return_value=("r-123", "changed"))):
-                self.assertIsInstance(asyncio.run(bridge.require_crm_approval(claim)), Hold)
-            with patch.object(bridge, "_get_reservation", new=AsyncMock(return_value=None)):
-                self.assertIsInstance(asyncio.run(bridge.require_crm_approval(claim)), Hold)
+        self.assertEqual(paths[-1], "/rest/outreach/finalize")
+        self.assertEqual(len(paths), 3)
 
-    def test_existing_reservation_halts_retry(self):
-        config = {
-            "SELLBIRD_CRM_SEND_ENABLED": "true",
-            "SELLBIRD_CRM_SENDER_IDENTITY": "Danny Ramroop <sales@data-gear.com>",
-        }
-        with patch.dict("os.environ", config, clear=True), patch.object(bridge, "_get_reservation", new=AsyncMock(return_value=True)):
-            verdict = asyncio.run(bridge.require_crm_approval(check(status="sending")))
-        self.assertIsInstance(verdict, Hold)
+    async def test_autopilot_bad_signature_and_crm_suppression_cannot_send(self):
+        await self.queue("auto@example.com", status="approved", approved_by="autopilot")
+        invalid = await self.queue("unsigned@example.com", signature=False)
+        suppressed = await self.queue("suppressed@example.com")
+        await self.state.approve_outbox(invalid)
+        await self.state.approve_outbox(suppressed)
+        with patch.dict(os.environ, ENV, clear=True), patch(
+            "sellbird_compcrm.outreach._crm_post",
+            return_value={"status": "SUPPRESSED", "newOutreachPermitted": False},
+        ) as crm:
+            await self.sender._drain_due()
+        self.provider.send_email.assert_not_called()
+        self.assertEqual(crm.call_count, 1)
+        self.assertEqual(crm.call_args.args[2], "/rest/outreach/preflight")
+        self.assertEqual(crm.call_args.args[3]["recipientEmail"], "suppressed@example.com")
 
+    async def test_unqualified_prospect_cannot_reserve_or_send(self):
+        await self.state.approve_outbox(await self.queue("unqualified@example.com"))
+        self.qualification.return_value = None
+        with patch.dict(os.environ, ENV, clear=True), patch("sellbird_compcrm.outreach._crm_post") as crm:
+            await self.sender._drain_due()
+        crm.assert_not_called()
+        self.provider.send_email.assert_not_called()
 
-if __name__ == "__main__":
-    unittest.main()
+    async def test_uncertain_provider_outcome_keeps_reservation_in_flight(self):
+        item = await self.queue("uncertain@example.com")
+        await self.state.approve_outbox(item)
+        self.provider.send_email.return_value = SendResult(ok=False, uncertain=True, error="timeout")
+        responses = [
+            {"status": "CLEAR_NEW_ACCOUNT", "newOutreachPermitted": True},
+            {"status": "RESERVED", "reservationId": "r-123"},
+            {"status": "QUEUED"},
+        ]
+        with patch.dict(os.environ, ENV, clear=True), patch(
+            "sellbird_compcrm.outreach._crm_post", side_effect=responses,
+        ) as crm:
+            await self.sender._drain_due()
+            await reconcile_outbox(TickContext(config=self.config, state=self.state))
+            await self.sender._drain_due()
+        self.provider.send_email.assert_awaited_once()
+        payload = crm.call_args.args[3]
+        self.assertEqual(payload["status"], "QUEUED")
+        self.assertTrue(payload["metadata"]["requiresDeliveryReview"])

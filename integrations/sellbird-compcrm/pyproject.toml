@@ -7,6 +7,10 @@ name = "sellbird-compcrm"
 version = "0.1.0"
 description = "One-way verified Sellbird prospect synchronization into Comp CRM"
 requires-python = ">=3.11"
+dependencies = ["sellbird>=0.5.0,<0.6", "httpx>=0.27,<1"]
+
+[project.scripts]
+sellbird-compcrm = "sellbird_compcrm.run:main"
 
 [project.entry-points."sellbird.extensions"]
 compcrm = "sellbird_compcrm:install"
