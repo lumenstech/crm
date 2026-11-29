@@ -64,6 +64,7 @@ for (const name of [
 	"WHATSAPP_APP_SECRET",
 	"WHATSAPP_BUSINESS_UNIT",
 	"SELLBIRD_WEBHOOK_SECRET",
+	"SELLBIRD_WEBHOOK_SECRETS_JSON",
 	"SELLBIRD_BUSINESS_UNIT",
 ] as const) {
 	const value = process.env[name]?.trim();
