@@ -9,6 +9,7 @@ Remote MCP facade for Comp CRM.
 - `list_record_business_units`
 - `associate_record_with_business_unit`
 - `ingest_leads`
+- `import_sellbird_prospects` (dry-run default)
 - `create_business_unit_opportunity`
 - `record_interaction`
 - `list_record_interactions`
@@ -41,6 +42,7 @@ Endpoints:
 - `POST /mcp`
 - `GET /webhooks/whatsapp`
 - `POST /webhooks/whatsapp`
+- `POST /webhooks/sellbird`
 
 The MCP endpoint requires `Authorization: Bearer ...`.
 
@@ -58,3 +60,25 @@ bun run build
 Do not give this process `DATABASE_URL`.
 
 Deployment references are under `deploy/`.
+
+## Sellbird integration
+
+Sellbird discovers companies, verifies addresses, drafts messages, and records replies.
+Comp CRM remains the record of truth for business-unit ownership, account deduplication, contacts, and outbound approvals.
+
+Set `SELLBIRD_WEBHOOK_SECRET` and `SELLBIRD_BUSINESS_UNIT` in the MCP service runtime. Keep the secret out of the repository. Configure Sellbird's webhook `url` as `https://YOUR-MCP-HOST/webhooks/sellbird` with the same secret. Sellbird signs the raw body and sends `Sellbird-Signature`, `Sellbird-Event`, and `Sellbird-Delivery`.
+
+```yaml
+webhooks:
+  - url: https://YOUR-MCP-HOST/webhooks/sellbird
+    secret_env: SELLBIRD_WEBHOOK_SECRET
+    events: [lead.created, reply.received, meeting.booked, stage.changed]
+```
+
+The endpoint refuses missing configuration, invalid signatures, stale timestamps, mismatched event headers, and malformed events. Each event enters the existing CRM source-signal inbox using its Sellbird event ID. CRM deduplicates deliveries. Reply bodies are not imported and cannot issue commands. No outbound email is sent.
+
+To import Sellbird's verified prospects, run `sellbird export` and parse its CSV into JSON objects with the exported column names. Call the MCP `import_sellbird_prospects` tool with an explicit `businessUnit` and up to 100 rows in `prospects`. Run with `dryRun: true` first. Set `dryRun: false` to ingest. Only verified, unsuppressed rows with a company are accepted. Risky addresses are excluded. Prospects enter the CRM source-signal inbox for review. This import does not create contacts, approve sequences, or send emails.
+
+Always complete the existing CRM search, association, preflight, reservation, human approval, and finalization procedures before external outbound sending. Sellbird sending must stay paused until a send-rule integration enforces these checks. The webhook alone is **not** a send authorization gate.
+
+`apps/mcp` has no database credentials. Use HTTPS with a reverse proxy in front of the loopback MCP process. Do not expose port 3103 directly.
