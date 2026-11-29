@@ -86,11 +86,17 @@ describe("Sellbird webhook ingestion", () => {
 			async ingestSignal(input: unknown) {
 				received.push(input);
 				return {
-          project: "data-gear",
-          accepted: 1,
-          failed: 0,
-          items: [{ sourceId: "evt-123", status: "accepted", deduplicated: false }],
-        };
+					project: "data-gear",
+					accepted: 1,
+					failed: 0,
+					items: [
+						{
+							sourceId: "evt-123",
+							status: "accepted",
+							deduplicated: false,
+						},
+					],
+				};
 			},
 		};
 		const result = await handleSellbirdWebhook(
@@ -106,31 +112,43 @@ describe("Sellbird webhook ingestion", () => {
 		expect(JSON.stringify(received[0])).toContain('"sendApproved":false');
 	});
 	it("refuses to acknowledge a failed CRM batch and allows Sellbird to retry", async () => {
-    const event = {
-      id: "evt-failed",
-      type: "lead.created",
-      data: { person: { email: "buyer@example.com", company: "Example Corp" } },
-    };
-    const body = Buffer.from(JSON.stringify(event));
-    const authorization = signed(body);
-    const result = handleSellbirdWebhook(
-      body,
-      { signature: authorization.signature, event: "lead.created", delivery: event.id },
-      {
-        async ingestSignal() {
-          return {
-            project: "data-gear",
-            accepted: 0,
-            failed: 1,
-            items: [{ sourceId: event.id, status: "failed", deduplicated: false }],
-          };
-        },
-      } as never,
-      { secret: "test-secret", businessUnit: "data-gear" },
-      authorization.now,
-    );
-    await expect(result).rejects.toThrow("rejected one or more");
-  });
+		const event = {
+			id: "evt-failed",
+			type: "lead.created",
+			data: {
+				person: { email: "buyer@example.com", company: "Example Corp" },
+			},
+		};
+		const body = Buffer.from(JSON.stringify(event));
+		const authorization = signed(body);
+		const result = handleSellbirdWebhook(
+			body,
+			{
+				signature: authorization.signature,
+				event: "lead.created",
+				delivery: event.id,
+			},
+			{
+				async ingestSignal() {
+					return {
+						project: "data-gear",
+						accepted: 0,
+						failed: 1,
+						items: [
+							{
+								sourceId: event.id,
+								status: "failed",
+								deduplicated: false,
+							},
+						],
+					};
+				},
+			} as never,
+			{ secret: "test-secret", businessUnit: "data-gear" },
+			authorization.now,
+		);
+		await expect(result).rejects.toThrow("rejected one or more");
+	});
 
 	it("refuses unsigned deliveries without calling CRM", async () => {
 		const body = Buffer.from('{"id":"evt-123","type":"test.ping"}');
