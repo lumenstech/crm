@@ -62,17 +62,7 @@ class OutreachTests(unittest.TestCase):
                 verdict = asyncio.run(bridge.require_crm_approval(item))
             self.assertIsInstance(verdict, Hold)
 
-    def test_first_pass_has_no_crm_side_effect(self):
-        config = {
-            "SELLBIRD_CRM_SEND_ENABLED": "true",
-            "SELLBIRD_CRM_SENDER_IDENTITY": "Danny Ramroop <sales@data-gear.com>",
-        }
-        with patch.dict("os.environ", config, clear=True):
-            with patch.object(bridge, "_crm_post", side_effect=AssertionError("Unexpected network")):
-                verdict = asyncio.run(bridge.require_crm_approval(check()))
-        self.assertIsNone(verdict)
-
-    def test_claimed_email_needs_crm_reservation(self):
+    def test_approved_email_creates_crm_reservation(self):
         config = {
             "SELLBIRD_CRM_SEND_ENABLED": "true",
             "SELLBIRD_CRM_SENDER_IDENTITY": "Danny Ramroop <sales@data-gear.com>",
@@ -84,9 +74,9 @@ class OutreachTests(unittest.TestCase):
                 return {"status": "CLEAR_NEW_ACCOUNT", "newOutreachPermitted": True}
             return {"status": "RESERVED", "reservationId": "r-123"}
         with patch.dict("os.environ", config, clear=True), patch.object(bridge, "_crm_post", side_effect=post):
-            with patch.object(bridge, "_has_reservation", new=AsyncMock(return_value=False)):
+            with patch.object(bridge, "_get_reservation", new=AsyncMock(return_value=None)):
                 with patch.object(bridge, "_save_reservation", new=AsyncMock()) as save:
-                    verdict = asyncio.run(bridge.require_crm_approval(check(status="sending")))
+                    verdict = asyncio.run(bridge.require_crm_approval(check(status="approved")))
         self.assertIsNone(verdict)
         self.assertEqual([path for path, _ in calls], ["/rest/outreach/preflight", "/rest/outreach/reserve"])
         self.assertFalse(calls[1][1]["approvedCrossBusinessContact"])
@@ -103,17 +93,32 @@ class OutreachTests(unittest.TestCase):
             calls.append(path)
             return {"status": "SUPPRESSED", "newOutreachPermitted": False}
         with patch.dict("os.environ", config, clear=True), patch.object(bridge, "_crm_post", side_effect=post):
-            with patch.object(bridge, "_has_reservation", new=AsyncMock(return_value=False)):
-                verdict = asyncio.run(bridge.require_crm_approval(check(status="sending")))
+            with patch.object(bridge, "_get_reservation", new=AsyncMock(return_value=False)):
+                verdict = asyncio.run(bridge.require_crm_approval(check(status="approved")))
         self.assertIsInstance(verdict, Hold)
         self.assertEqual(calls, ["/rest/outreach/preflight"])
+
+    def test_claimed_message_requires_exact_prior_reservation(self):
+        config = {
+            "SELLBIRD_CRM_SEND_ENABLED": "true",
+            "SELLBIRD_CRM_SENDER_IDENTITY": "Danny Ramroop <sales@data-gear.com>",
+        }
+        claim = check(status="sending")
+        digest = bridge._message_hash(claim.item)
+        with patch.dict("os.environ", config, clear=True):
+            with patch.object(bridge, "_get_reservation", new=AsyncMock(return_value=("r-123", digest))):
+                self.assertIsNone(asyncio.run(bridge.require_crm_approval(claim)))
+            with patch.object(bridge, "_get_reservation", new=AsyncMock(return_value=("r-123", "changed"))):
+                self.assertIsInstance(asyncio.run(bridge.require_crm_approval(claim)), Hold)
+            with patch.object(bridge, "_get_reservation", new=AsyncMock(return_value=None)):
+                self.assertIsInstance(asyncio.run(bridge.require_crm_approval(claim)), Hold)
 
     def test_existing_reservation_halts_retry(self):
         config = {
             "SELLBIRD_CRM_SEND_ENABLED": "true",
             "SELLBIRD_CRM_SENDER_IDENTITY": "Danny Ramroop <sales@data-gear.com>",
         }
-        with patch.dict("os.environ", config, clear=True), patch.object(bridge, "_has_reservation", new=AsyncMock(return_value=True)):
+        with patch.dict("os.environ", config, clear=True), patch.object(bridge, "_get_reservation", new=AsyncMock(return_value=True)):
             verdict = asyncio.run(bridge.require_crm_approval(check(status="sending")))
         self.assertIsInstance(verdict, Hold)
 
