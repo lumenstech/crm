@@ -7,6 +7,8 @@ from urllib.request import Request, urlopen
 
 from sellbird.send_hooks import Hold
 
+from .config import LIMITS
+
 
 SEND_STATUS = frozenset({"sent", "failed", "cancelled"})
 
@@ -28,7 +30,7 @@ def _crm_post(base, key, path, payload):
         headers={"x-api-key": key, "content-type": "application/json", "accept": "application/json"},
         method="POST",
     )
-    with urlopen(request, timeout=15) as response:
+    with urlopen(request, timeout=LIMITS.crm_http_timeout_seconds) as response:
         result = json.load(response)
     if not isinstance(result, dict):
         raise RuntimeError("Comp CRM did not return an object")
