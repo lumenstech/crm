@@ -12,7 +12,8 @@ export function parseSellbirdWebhookSecrets(
 	if (!raw?.trim()) return new Map();
 
 	try {
-		const routes = new Map(Object.entries(webhookSecrets.parse(JSON.parse(raw))));
+		const configured = webhookSecrets.parse(JSON.parse(raw));
+		const routes = new Map(Object.entries(configured));
 		const usedSecrets = new Set(legacySecret ? [legacySecret] : []);
 		for (const secret of routes.values()) {
 			if (usedSecrets.has(secret)) throw new Error("Duplicate signing secret.");
