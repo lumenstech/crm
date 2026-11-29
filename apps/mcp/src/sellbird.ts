@@ -29,6 +29,39 @@ const sellbirdEvent = z.object({
 	}).passthrough().optional(),
 });
 
+const ingestReceipt = z.object({
+  project: z.string(),
+  accepted: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  items: z.array(z.object({
+    sourceId: z.string(),
+    status: z.enum(["accepted", "failed"]),
+    deduplicated: z.boolean(),
+  })),
+});
+
+function confirmIngestReceipt(
+  receipt: unknown,
+  expectedSourceIds: string[],
+  expectedBusinessUnit: string,
+) {
+  const parsed = ingestReceipt.safeParse(receipt);
+  if (!parsed.success) throw new Error("COMP CRM did not return a valid ingestion receipt.");
+  const value = parsed.data;
+  const expected = new Set(expectedSourceIds);
+  if (
+    value.project !== expectedBusinessUnit ||
+    value.failed !== 0 ||
+    value.accepted !== expected.size ||
+    value.items.length !== expected.size ||
+    value.items.some((row) => row.status !== "accepted" || !expected.has(row.sourceId)) ||
+    new Set(value.items.map((row) => row.sourceId)).size !== expected.size
+  ) {
+    throw new Error("COMP CRM rejected one or more Sellbird source signals.");
+  }
+  return value;
+}
+
 export type SellbirdWebhookHeaders = {
 	signature: string | undefined;
 	event: string | undefined;
@@ -150,6 +183,7 @@ export async function importSellbirdProspects(
 		businessUnit: input.businessUnit,
 		signals: prepared.signals,
 	});
+	confirmIngestReceipt(result, prepared.signals.map((item) => item.sourceId), input.businessUnit);
 	return {
 		dryRun: false,
 		businessUnit: input.businessUnit,
@@ -219,14 +253,14 @@ export async function handleSellbirdWebhook(
 		},
 	};
 	const receipt = await client.ingestSignal({ businessUnit: config.businessUnit, signal });
-	const deduplicated = z.object({ deduplicated: z.boolean() }).safeParse(receipt);
+	const confirmed = confirmIngestReceipt(receipt, [signal.sourceId], config.businessUnit);
 	return {
 		status: 200,
 		body: {
 			ok: true,
 			type: item.type,
 			id: item.id,
-			deduplicated: deduplicated.success ? deduplicated.data.deduplicated : false,
+			deduplicated: confirmed.items[0]?.deduplicated ?? false,
 		},
 	};
 }
