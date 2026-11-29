@@ -59,7 +59,7 @@ class SellbirdCompCrmTests(unittest.TestCase):
             self.assertEqual(bridge._endpoint()[2], "data-gear")
 
     def test_hold_blocks_every_send(self):
-        result = asyncio.run(bridge.require_crm_approval(None))
+        result = asyncio.run(bridge.require_crm_approval(types.SimpleNamespace(item={})))
         self.assertIsInstance(result, Hold)
         self.assertIn("human approval", result.reason)
 
