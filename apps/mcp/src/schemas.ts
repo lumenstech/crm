@@ -201,7 +201,7 @@ export const sellbirdProspect = z.object({
 	industry: sellbirdText,
 	personalization: z.string().max(8000).default(""),
 	email_status: sellbirdText,
-	score: sellbirdText,
+	score: z.union([z.string().trim().max(2000), z.number().finite()]).transform(String).default(""),
 	seniority: sellbirdText,
 	source: sellbirdText,
 	status: sellbirdText,
