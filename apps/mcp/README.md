@@ -43,6 +43,7 @@ Endpoints:
 - `GET /webhooks/whatsapp`
 - `POST /webhooks/whatsapp`
 - `POST /webhooks/sellbird`
+- `POST /webhooks/sellbird/<business-unit>`
 
 The MCP endpoint requires `Authorization: Bearer ...`.
 
@@ -76,6 +77,10 @@ webhooks:
 ```
 
 The endpoint refuses missing configuration, invalid signatures, stale timestamps, mismatched event headers, and malformed events. Each event enters the existing CRM source-signal inbox using its Sellbird event ID. CRM deduplicates deliveries. Reply bodies are not imported and cannot issue commands. No outbound email is sent.
+
+For additional business units, configure `SELLBIRD_WEBHOOK_SECRETS_JSON` in the MCP runtime as a JSON object mapping each approved CRM business-unit slug to its own signing secret. The scoped endpoint is `/webhooks/sellbird/<business-unit>`. Route each profile to its exact endpoint and store its matching secret in that profile’s environment as `SELLBIRD_WEBHOOK_SECRET`. Generate a distinct secret for each profile and retain the legacy endpoint configuration for an existing deployment. A secret used by the legacy endpoint cannot be reused on a scoped endpoint.
+
+Run one Sellbird service per unit. Set its `SELLBIRD_HOME` to a dedicated directory for its configuration, prospect database, and local receipts. Set `SELLBIRD_BUSINESS_UNIT` to the same unit as the webhook URL and use the scoped CRM credential provided for that unit. Start with email and `SELLBIRD_CRM_SEND_ENABLED` disabled. For PartWall, verify a controlled prospect and repeat delivery in `partwall`, and check that neither adds a record in `data-gear`.
 
 To import Sellbird's verified prospects, run `sellbird export` and parse its CSV into JSON objects with the exported column names. Call the MCP `import_sellbird_prospects` tool with an explicit `businessUnit` and up to 100 rows in `prospects`. Run with `dryRun: true` first. Set `dryRun: false` to ingest. Only verified, unsuppressed rows with a company are accepted. Risky addresses are excluded. Prospects enter the CRM source-signal inbox for review. This import does not create contacts, approve sequences, or send emails.
 

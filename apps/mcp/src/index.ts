@@ -8,6 +8,7 @@ import { createOAuthVerifier, isAuthorized, parseCallerTokens } from "./auth";
 import { CrmClient } from "./crmClient";
 import { safeError } from "./redact";
 import { handleSellbirdWebhook } from "./sellbird";
+import { parseSellbirdWebhookSecrets } from "./sellbird-webhook-config";
 import { createCrmMcpServer } from "./server";
 
 function required(name: string): string {
@@ -98,13 +99,28 @@ const server = createServer(async (req, res) => {
 			return;
 		}
 
-		if (url.pathname === "/webhooks/sellbird") {
+		const legacySellbirdPath = url.pathname === "/webhooks/sellbird";
+		const sellbirdUnit = url.pathname.match(
+			/^\/webhooks\/sellbird\/([a-z0-9]+(?:-[a-z0-9]+)*)$/,
+		)?.[1];
+		if (legacySellbirdPath || sellbirdUnit) {
 			if (req.method !== "POST") {
 				json(res, 405, { error: "method_not_allowed" });
 				return;
 			}
-			const secret = process.env.SELLBIRD_WEBHOOK_SECRET?.trim();
-			const businessUnit = process.env.SELLBIRD_BUSINESS_UNIT?.trim();
+			const legacySecret = process.env.SELLBIRD_WEBHOOK_SECRET?.trim();
+			const businessUnit =
+				sellbirdUnit ?? process.env.SELLBIRD_BUSINESS_UNIT?.trim();
+			const secret = sellbirdUnit
+				? parseSellbirdWebhookSecrets(
+						process.env.SELLBIRD_WEBHOOK_SECRETS_JSON,
+						legacySecret,
+					).get(sellbirdUnit)
+				: legacySecret;
+			if (sellbirdUnit && !secret) {
+				json(res, 404, { error: "not_found" });
+				return;
+			}
 			if (!secret || !businessUnit) {
 				json(res, 503, { error: "integration_not_configured" });
 				return;
