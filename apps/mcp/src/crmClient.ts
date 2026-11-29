@@ -76,7 +76,6 @@ export class CrmClient {
 		});
 	}
 
-
 	ingestSignals(input: IngestLeadsInput) {
 		return this.request("/rest/ingest/signals/batch", {
 			method: "POST",
