@@ -1,15 +1,12 @@
 import asyncio
 import hashlib
-import json
 import math
 import os
+import re
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
 
-from .config import DENIED_STATUSES, LIMITS
-from .outreach import require_crm_approval, reconcile_outbox
-
-_cursor = 0
+from .config import DENIED_STATUSES, LIMITS, prospect_source_id
+from .outreach import _crm_post, require_crm_approval, reconcile_outbox
 
 
 def _endpoint():
@@ -22,8 +19,8 @@ def _endpoint():
     local = parsed.hostname in ("localhost", "127.0.0.1", "::1")
     if parsed.scheme != "https" and not (local and parsed.scheme == "http"):
         raise ValueError("COMP_CRM_BASE_URL must use HTTPS outside localhost")
-    if parsed.username or parsed.password or parsed.query or parsed.fragment:
-        raise ValueError("COMP_CRM_BASE_URL cannot include credentials or query parameters")
+    if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path:
+        raise ValueError("COMP_CRM_BASE_URL must be a complete CRM API origin")
     return base + "/rest/ingest/signals/batch", key, business_unit
 
 
@@ -31,7 +28,10 @@ def _url(value):
     if not isinstance(value, str):
         return None
     value = value.strip()
-    parsed = urlparse(value)
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        return None
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return None
     if parsed.username or parsed.password:
@@ -46,7 +46,7 @@ def _signal(row):
     verified = str(row.get("email_status") or "").strip().lower() == "verified"
     if not verified or status in DENIED_STATUSES or not company:
         return None
-    if len(address) > 320 or "@" not in address or address.startswith("@"):
+    if len(address) > 320 or not re.fullmatch(r"[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+", address):
         return None
     try:
         score = float(row.get("score") or 0)
@@ -55,11 +55,10 @@ def _signal(row):
     if not math.isfinite(score) or score < 0 or score > 100:
         score = 0.0
     website = _url(row.get("website"))
-    digest = hashlib.sha256(address.encode("utf-8")).hexdigest()
     return {
         "source": "sellbird",
         "sourceType": "prospect",
-        "sourceId": "prospect:" + digest,
+        "sourceId": prospect_source_id(address),
         "sourceUrl": website,
         "entity": company[:320],
         "signalScore": score,
@@ -75,7 +74,6 @@ def _signal(row):
             "industry": str(row.get("industry") or "")[:320] or None,
             "seniority": str(row.get("seniority") or "")[:160] or None,
             "sellbirdStatus": status,
-            "personalizationUntrusted": str(row.get("personalization") or "")[:2000] or None,
             "emailStatus": "verified",
             "requiresHumanReview": True,
             "sendApproved": False,
@@ -84,30 +82,22 @@ def _signal(row):
 
 
 def _post(endpoint, key, business_unit, signals):
-    data = json.dumps({"project": business_unit, "signals": signals}).encode("utf-8")
-    request = Request(
-        endpoint,
-        data=data,
-        headers={
-            "x-api-key": key,
-            "content-type": "application/json",
-            "accept": "application/json",
-        },
-        method="POST",
+    base, path = endpoint.rsplit("/rest/", 1)
+    result = _crm_post(
+        base, key, "/rest/" + path, {"project": business_unit, "signals": signals},
     )
-    with urlopen(request, timeout=LIMITS.crm_http_timeout_seconds) as response:
-        result = json.load(response)
-    if (not isinstance(result, dict) or result.get("project") != business_unit
+    if (result.get("project") != business_unit
             or result.get("failed") != 0 or result.get("accepted") != len(signals)
             or not isinstance(result.get("items"), list)
             or len(result["items"]) != len(signals)
-            or {item.get("sourceId") for item in result["items"]} != {signal["sourceId"] for signal in signals}
-            or any(item.get("status") != "accepted" for item in result["items"])):
+            or any(not isinstance(item, dict) or item.get("status") != "accepted"
+                   or not isinstance(item.get("sourceId"), str)
+                   for item in result["items"])
+            or {item["sourceId"] for item in result["items"]} != {signal["sourceId"] for signal in signals}):
         raise RuntimeError("Comp CRM rejected or did not confirm a Sellbird signal batch")
 
 
 async def sync_prospects(ctx):
-    global _cursor
     destination = _endpoint()
     if destination is None:
         return
@@ -120,14 +110,39 @@ async def sync_prospects(ctx):
     )
     if not rows:
         return
-    start = _cursor % len(rows)
+    endpoint, key, business_unit = destination
+    namespace = hashlib.sha256(f"{endpoint}\0{business_unit}".encode()).hexdigest()
+    cursor_key = f"compcrm:cursor:{namespace}"
+    start = int(await ctx.state.get_setting(cursor_key, "0")) % len(rows)
     count = min(LIMITS.prospects_per_tick, len(rows))
     selected = [rows[(start + index) % len(rows)] for index in range(count)]
-    signals = [signal for row in selected if (signal := _signal(row)) is not None]
-    endpoint, key, business_unit = destination
+    pending = {}
+    for row in selected:
+        signal = _signal(row)
+        if signal is None:
+            continue
+        source_id = signal["sourceId"]
+        receipt_key = f"compcrm:receipt:{namespace}:{source_id}"
+        if await ctx.state.get_setting(receipt_key):
+            continue
+        if not await ctx.state.is_suppressed(signal["payload"]["email"]):
+            pending.setdefault(source_id, (receipt_key, signal))
+    signals = list(pending.values())
+    failure = None
     for i in range(0, len(signals), LIMITS.batch_size):
-        await asyncio.to_thread(_post, endpoint, key, business_unit, signals[i:i + LIMITS.batch_size])
-    _cursor = (start + count) % len(rows)
+        batch = signals[i:i + LIMITS.batch_size]
+        try:
+            await asyncio.to_thread(
+                _post, endpoint, key, business_unit, [signal for _, signal in batch],
+            )
+        except Exception as error:
+            failure = error
+            continue
+        for receipt_key, _ in batch:
+            await ctx.state.set_setting(receipt_key, "accepted")
+    await ctx.state.set_setting(cursor_key, str((start + count) % len(rows)))
+    if failure:
+        raise RuntimeError("Sellbird prospect sync did not confirm every batch") from failure
 
 
 async def sync(ctx):

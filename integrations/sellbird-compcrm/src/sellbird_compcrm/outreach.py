@@ -2,15 +2,17 @@ import asyncio
 import hashlib
 import json
 import os
+from datetime import datetime, timezone
 from email.utils import parseaddr
-from urllib.request import Request, urlopen
 
+import httpx
 from sellbird.send_hooks import Hold
+from sellbird.state import MAYBE_SENT_PREFIX
 
-from .config import LIMITS
-
-
-SEND_STATUS = frozenset({"sent", "failed", "cancelled"})
+from .config import (
+    DATA_GEAR_SENDER, DATA_GEAR_SIGNATURE, DENIED_STATUSES, LIMITS, NATIVE_PROVIDERS,
+    prospect_source_id,
+)
 
 
 def _credentials():
@@ -24,17 +26,49 @@ def _credentials():
 
 
 def _crm_post(base, key, path, payload):
-    request = Request(
+    response = httpx.post(
         base + path,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"x-api-key": key, "content-type": "application/json", "accept": "application/json"},
-        method="POST",
+        json=payload,
+        headers={"x-api-key": key, "accept": "application/json"},
+        timeout=LIMITS.crm_http_timeout_seconds,
+        follow_redirects=False,
     )
-    with urlopen(request, timeout=LIMITS.crm_http_timeout_seconds) as response:
-        result = json.load(response)
+    response.raise_for_status()
+    result = response.json()
     if not isinstance(result, dict):
         raise RuntimeError("Comp CRM did not return an object")
     return result
+
+
+def _crm_qualified_company(base, key, business_unit, recipient):
+    source_id = prospect_source_id(recipient)
+    headers = {"x-api-key": key, "accept": "application/json"}
+    with httpx.Client(headers=headers, timeout=LIMITS.crm_http_timeout_seconds, follow_redirects=False) as client:
+        response = client.get(base + "/rest/ingest/signals", params={
+            "project": business_unit, "source": "sellbird", "sourceId": source_id,
+            "status": "mapped", "limit": 2,
+        })
+        response.raise_for_status()
+        rows = response.json()["rows"]
+        if not isinstance(rows, list) or len(rows) != 1:
+            return None
+        signal = rows[0]
+        if (signal["project"] != business_unit or signal["source"] != "sellbird"
+                or signal["sourceId"] != source_id or signal["sourceType"] != "prospect"
+                or signal["mapped"] is not True):
+            return None
+        payload = signal["payload"]
+        if (payload.get("email") != recipient or payload.get("emailStatus") != "verified"
+                or payload.get("qualification", {}).get("classification") not in ("qualified", "priority")):
+            return None
+        response = client.get(base + f"/rest/ingest/signals/{signal['sourceRecordId']}/company-candidates")
+        response.raise_for_status()
+        mapping = response.json()
+        if mapping["project"] == business_unit:
+            company_id = mapping.get("mappedCompanyId")
+            if isinstance(company_id, str) and company_id:
+                return company_id
+    return None
 
 
 def _message_hash(item):
@@ -83,11 +117,11 @@ async def require_crm_approval(check):
     item = check.item
     if os.getenv("SELLBIRD_CRM_SEND_ENABLED") != "true":
         return Hold("Comp CRM sending is disabled. Review the draft and leave it pending.")
-    if getattr(check.config.channels.email, "provider", None) not in ("gmail", "microsoft", "smtp"):
+    if check.config.channels.email.provider not in NATIVE_PROVIDERS:
         return Hold("Comp CRM requires a native Gmail, Microsoft or SMTP sender.")
-    if item.get("approved_by") != "you":
+    if not check.config.channels.email.require_approval or item.get("approved_by") != "you":
         return Hold("A person must approve every Sellbird email before CRM reservation.")
-    if item.get("kind") != "sequence" or int(item.get("step") or 1) != 1:
+    if item.get("kind") != "sequence" or item.get("step") != 1:
         return Hold("CRM-controlled sending supports only a first outreach email.")
     if item.get("mailbox_id"):
         return Hold("CRM-controlled sending requires the main approved inbox.")
@@ -99,31 +133,34 @@ async def require_crm_approval(check):
     prospect = check.prospect
     if not prospect or getattr(prospect, "email_status", "") != "verified":
         return Hold("This recipient does not have a verified address.")
-    if getattr(prospect, "status", "") in (
-        "opted_out", "replied", "meeting", "closed", "lost", "contacted"
-    ):
+    if prospect.status in DENIED_STATUSES.union({"replied", "meeting", "closed", "lost", "contacted"}):
         return Hold("The recipient is not eligible for a new message.")
     if not item.get("id"):
         return Hold("Sellbird did not provide a stable message ID.")
     if item.get("status") not in ("approved", "sending"):
         return Hold("Only approved or claimed messages can pass the CRM send gate.")
-    try:
-        saved = await _get_reservation(check.state, item["id"])
-    except Exception:
-        return Hold("The CRM reservation record is unavailable.")
-    if item.get("status") == "sending":
-        if saved is None or saved[1] != _message_hash(item):
-            return Hold("The claimed message does not match its approved CRM reservation.")
+    if item.get("status") == "approved":
         return None
-    if saved is not None:
-        return Hold("A CRM reservation exists. Review the message before retrying.")
     try:
         base, key, business_unit = _credentials()
+        if await _get_reservation(check.state, item["id"]) is not None:
+            return Hold("A CRM reservation exists. Review the message before retrying.")
+        if business_unit == "data-gear" and (
+            sender != DATA_GEAR_SENDER
+            or DATA_GEAR_SIGNATURE not in item["body"].replace("\r\n", "\n").strip()
+        ):
+            return Hold("Data-Gear outreach requires its approved sender and signature.")
         company = str(getattr(prospect, "company", "") or "").strip()
         recipient = str(item.get("to_email") or "").strip().lower()
-        if not company or not recipient:
+        if not company or not recipient or recipient != prospect.email.strip().lower():
             return Hold("The prospect needs a verified company and recipient.")
+        if await check.state.is_suppressed(recipient):
+            return Hold("The recipient is suppressed in Sellbird.")
+        company_id = await asyncio.to_thread(_crm_qualified_company, base, key, business_unit, recipient)
+        if not company_id:
+            return Hold("Qualify the synced prospect and resolve its company in COMP CRM.")
         fields = {
+            "companyId": company_id,
             "companyName": company,
             "recipientEmail": recipient,
             "targetBusinessUnit": business_unit,
@@ -136,10 +173,13 @@ async def require_crm_approval(check):
             "approvedCrossBusinessContact": False,
         }
         preflight = await asyncio.to_thread(_crm_post, base, key, "/rest/outreach/preflight", fields)
-        if preflight.get("status") != "CLEAR_NEW_ACCOUNT" or not preflight.get("newOutreachPermitted"):
+        if preflight.get("status") != "CLEAR_NEW_ACCOUNT" or preflight.get("newOutreachPermitted") is not True:
             return Hold("CRM preflight held this message: " + str(preflight.get("status", "unknown")))
         fields["idempotencyKey"] = "sellbird:" + str(item["id"])
-        fields["metadata"] = {"source": "sellbird", "outboxId": str(item["id"]), "approvedBy": "you"}
+        fields["metadata"] = {
+            "source": "sellbird", "outboxId": str(item["id"]),
+            "approvedBy": "you", "messageHash": _message_hash(item),
+        }
         reserved = await asyncio.to_thread(_crm_post, base, key, "/rest/outreach/reserve", fields)
         reservation_id = reserved.get("reservationId")
         if reserved.get("status") != "RESERVED" or not isinstance(reservation_id, str) or not reservation_id:
@@ -159,13 +199,16 @@ async def reconcile_outbox(ctx):
         async with db.execute(
             "SELECT r.outbox_id, r.reservation_id, o.status, o.message_id, o.sent_at, o.error, o.to_email "
             "FROM compcrm_outreach r JOIN outbox o ON o.id = r.outbox_id "
-            "WHERE r.finalized = 0 ORDER BY o.updated_at ASC LIMIT 100"
+            "WHERE r.finalized = 0 AND o.status IN ('sent', 'failed', 'cancelled') "
+            "ORDER BY o.updated_at ASC LIMIT ?", (LIMITS.reconciliation_batch_size,)
         ) as cursor:
             rows = await cursor.fetchall()
+        failed = False
         for outbox_id, reservation_id, status, message_id, sent_at, error, to_email in rows:
-            if status not in SEND_STATUS:
-                continue
-            target_status = {"sent": "SENT", "failed": "FAILED", "cancelled": "CANCELED"}[status]
+            uncertain = status == "failed" and (error or "").startswith(MAYBE_SENT_PREFIX)
+            target_status = "QUEUED" if uncertain else {
+                "sent": "SENT", "failed": "FAILED", "cancelled": "CANCELED",
+            }[status]
             payload = {
                 "reservationId": reservation_id,
                 "status": target_status,
@@ -175,14 +218,23 @@ async def reconcile_outbox(ctx):
             if message_id:
                 payload["providerMessageId"] = message_id
             if status == "sent" and sent_at:
-                payload["sentAt"] = sent_at + "Z" if "Z" not in sent_at and "+" not in sent_at else sent_at
+                timestamp = datetime.fromisoformat(sent_at)
+                payload["sentAt"] = (timestamp if timestamp.tzinfo else timestamp.replace(tzinfo=timezone.utc)).isoformat()
             if status == "failed":
                 payload["failureReason"] = (error or "Sellbird marked the message as failed")[:4000]
-            result = await asyncio.to_thread(_crm_post, base, key, "/rest/outreach/finalize", payload)
-            if result.get("status") != target_status:
-                raise RuntimeError("COMP CRM did not confirm outreach finalization")
+            if uncertain:
+                payload["metadata"] = {"source": "sellbird", "requiresDeliveryReview": True}
+            try:
+                result = await asyncio.to_thread(_crm_post, base, key, "/rest/outreach/finalize", payload)
+                if result.get("status") != target_status:
+                    raise RuntimeError("COMP CRM did not confirm outreach finalization")
+            except Exception:
+                failed = True
+                continue
             await db.execute(
                 "UPDATE compcrm_outreach SET finalized = 1 WHERE outbox_id = ? AND reservation_id = ?",
                 (outbox_id, reservation_id),
             )
             await db.commit()
+        if failed:
+            raise RuntimeError("COMP CRM did not confirm every outreach result")
