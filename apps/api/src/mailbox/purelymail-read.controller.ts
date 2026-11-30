@@ -6,11 +6,11 @@ import {
 	Controller,
 	ForbiddenException,
 	Header,
-	Headers as RequestHeaders,
 	HttpCode,
 	HttpException,
 	HttpStatus,
 	NotFoundException,
+	Headers as RequestHeaders,
 	Post,
 	ServiceUnavailableException,
 	UnauthorizedException,
@@ -184,7 +184,7 @@ export class PurelymailReadController {
 			},
 			{ uid: true },
 		);
-		if (!message || !message.source) {
+		if (!message?.source) {
 			throw new NotFoundException("Message is no longer in this folder.");
 		}
 		if (

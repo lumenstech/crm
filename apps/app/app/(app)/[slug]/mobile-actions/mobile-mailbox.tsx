@@ -174,30 +174,30 @@ export function MobileMailbox() {
 					</article>
 				) : (
 					results &&
-						(results.messages.length ? (
-							<ul className="grid gap-2">
-								{results.messages.map((item) => (
-									<li key={item.uid} className="min-w-0">
-										<Button
-											type="button"
-											variant="outline"
-											disabled={pending}
-											onClick={() => void open(item)}
-										>
-											<span className="truncate">{item.subject}</span>
-										</Button>
-										<p className="truncate text-sm text-muted-foreground">
-											{folder === "inbox" ? item.from : item.to}
-											{item.date
-												? ` · ${new Date(item.date).toLocaleDateString()}`
-												: ""}
-										</p>
-									</li>
-								))}
-							</ul>
-						) : (
-							<p>No matching messages.</p>
-						))
+					(results.messages.length ? (
+						<ul className="grid gap-2">
+							{results.messages.map((item) => (
+								<li key={item.uid} className="min-w-0">
+									<Button
+										type="button"
+										variant="outline"
+										disabled={pending}
+										onClick={() => void open(item)}
+									>
+										<span className="truncate">{item.subject}</span>
+									</Button>
+									<p className="truncate text-sm text-muted-foreground">
+										{folder === "inbox" ? item.from : item.to}
+										{item.date
+											? ` · ${new Date(item.date).toLocaleDateString()}`
+											: ""}
+									</p>
+								</li>
+							))}
+						</ul>
+					) : (
+						<p>No matching messages.</p>
+					))
 				)}
 			</CardContent>
 		</Card>
