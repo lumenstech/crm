@@ -26,9 +26,20 @@ const searchResult = z.object({
 const previewResult = z.object({ body: z.string(), truncated: z.boolean() });
 const errorResult = z.object({ message: z.string() });
 type Folder = "inbox" | "sent";
+const mailboxes = [
+	{ address: "danny@lumenstechnology.com", label: "Lumens Technology" },
+	{ address: "info@partwall.com", label: "PartWall" },
+] as const;
+type Mailbox = (typeof mailboxes)[number]["address"];
 type MailboxRequest =
-	| { action: "search"; folder: Folder; query: string }
-	| { action: "read"; folder: Folder; uid: number; uidValidity: string };
+	| { action: "search"; mailbox: Mailbox; folder: Folder; query: string }
+	| {
+			action: "read";
+			mailbox: Mailbox;
+			folder: Folder;
+			uid: number;
+			uidValidity: string;
+	  };
 
 async function mailboxRequest<T>(
 	body: MailboxRequest,
@@ -51,6 +62,7 @@ async function mailboxRequest<T>(
 
 export function MobileMailbox() {
 	const [folder, setFolder] = useState<Folder>("inbox");
+	const [mailbox, setMailbox] = useState<Mailbox>(mailboxes[0].address);
 	const [query, setQuery] = useState("");
 	const [results, setResults] = useState<z.infer<typeof searchResult> | null>(
 		null,
@@ -69,7 +81,10 @@ export function MobileMailbox() {
 		setResults(null);
 		try {
 			setResults(
-				await mailboxRequest({ action: "search", folder, query }, searchResult),
+				await mailboxRequest(
+					{ action: "search", mailbox, folder, query },
+					searchResult,
+				),
 			);
 		} catch (failure) {
 			setError(
@@ -88,6 +103,7 @@ export function MobileMailbox() {
 			const content = await mailboxRequest(
 				{
 					action: "read",
+					mailbox,
 					folder,
 					uid: item.uid,
 					uidValidity: results.uidValidity,
@@ -109,8 +125,8 @@ export function MobileMailbox() {
 	return (
 		<Card>
 			<CardHeader>
-				<CardTitle>Lumens email</CardTitle>
-				<CardDescription>danny@lumenstechnology.com</CardDescription>
+				<CardTitle>Business email</CardTitle>
+				<CardDescription>{mailbox}</CardDescription>
 			</CardHeader>
 			<CardContent className="grid min-w-0 gap-4">
 				<form
@@ -120,6 +136,25 @@ export function MobileMailbox() {
 						if (!pending) void search();
 					}}
 				>
+					<div className="flex flex-wrap gap-2">
+						{mailboxes.map(({ address, label }) => (
+							<Button
+								key={address}
+								type="button"
+								variant={mailbox === address ? "secondary" : "outline"}
+								aria-pressed={mailbox === address}
+								disabled={pending}
+								onClick={() => {
+									setMailbox(address);
+									setResults(null);
+									setPreview(null);
+									setError("");
+								}}
+							>
+								{label}
+							</Button>
+						))}
+					</div>
 					<div className="flex flex-wrap gap-2">
 						{(["inbox", "sent"] as const).map((option) => (
 							<Button
