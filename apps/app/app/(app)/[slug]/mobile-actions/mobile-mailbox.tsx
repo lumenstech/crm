@@ -26,9 +26,12 @@ const searchResult = z.object({
 const previewResult = z.object({ body: z.string(), truncated: z.boolean() });
 const errorResult = z.object({ message: z.string() });
 type Folder = "inbox" | "sent";
+type MailboxRequest =
+	| { action: "search"; folder: Folder; query: string }
+	| { action: "read"; folder: Folder; uid: number; uidValidity: string };
 
 async function mailboxRequest<T>(
-	body: object,
+	body: MailboxRequest,
 	schema: z.ZodType<T>,
 ): Promise<T> {
 	const response = await fetch("/api/mobile-crm/mailbox", {

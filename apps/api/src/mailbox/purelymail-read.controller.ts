@@ -70,7 +70,7 @@ export class PurelymailReadController {
 	@Post()
 	async execute(
 		@RequestHeaders("cookie") cookie: string | undefined,
-		@Body() body: unknown,
+		@Body() body: z.input<typeof requestSchema>,
 	) {
 		const session = cookie
 			? await auth.api.getSession({ headers: new Headers({ cookie }) })
@@ -135,22 +135,18 @@ export class PurelymailReadController {
 	private async search(client: ImapFlow, uidValidity: string, query: string) {
 		const since = new Date();
 		since.setUTCDate(since.getUTCDate() - PURELYMAIL_IMAP.searchDays);
-		const found = await client.search(
-			{
-				since,
-				...(query
-					? {
-							or: [
-								{ from: query },
-								{ to: query },
-								{ subject: query },
-								{ body: query },
-							],
-						}
-					: {}),
-			},
-			{ uid: true },
-		);
+		const criteria = query
+			? {
+					since,
+					or: [
+						{ from: query },
+						{ to: query },
+						{ subject: query },
+						{ body: query },
+					],
+				}
+			: { since };
+		const found = await client.search(criteria, { uid: true });
 		if (!Array.isArray(found)) throw new Error("Search failed.");
 		const newest = found.sort((left, right) => right - left);
 		const uids = newest.slice(0, PURELYMAIL_IMAP.searchResultLimit);
