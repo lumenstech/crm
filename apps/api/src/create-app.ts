@@ -7,7 +7,7 @@ import {
 	type NestExpressApplication,
 } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
-import type { NextFunction, Request, Response } from "express";
+import { json, type NextFunction, type Request, type Response } from "express";
 import helmet from "helmet";
 import { AppRouterHost } from "nestjs-trpc";
 import {
@@ -72,6 +72,7 @@ export async function createApp(): Promise<NestExpressApplication> {
 	// Capture provider webhook bytes before Nest/Express route handling so
 	// signature verification always uses the original request payload.
 	app.use("/webhooks/resend/crm-ingest", captureResendWebhookRawBody);
+	app.use("/mailbox/purelymail", json({ limit: "4kb" }));
 
 	app.use(helmet());
 	app.useGlobalPipes(

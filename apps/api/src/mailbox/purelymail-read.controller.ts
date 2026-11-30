@@ -1,0 +1,183 @@
+import { auth } from "@crm/auth";
+import {
+	BadRequestException,
+	Body,
+	ConflictException,
+	Controller,
+	ForbiddenException,
+	Header,
+	Headers as RequestHeaders,
+	HttpCode,
+	HttpException,
+	HttpStatus,
+	NotFoundException,
+	Post,
+	ServiceUnavailableException,
+	UnauthorizedException,
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { AllowAnonymous } from "@thallesp/nestjs-better-auth";
+import type { ImapFlow } from "imapflow";
+import { simpleParser } from "mailparser";
+import { z } from "zod";
+import type { EnvironmentVariables } from "../config/env.validation";
+import { isOwnedMailboxExcluded } from "../config/mailbox-exclusion";
+import { PURELYMAIL_IMAP } from "./purelymail-imap.config";
+import {
+	createPurelymailClient,
+	discoverSentFolder,
+} from "./purelymail-imap.service";
+
+const folder = z.enum(["inbox", "sent"]);
+const requestSchema = z.discriminatedUnion("action", [
+	z.object({
+		action: z.literal("search"),
+		folder,
+		query: z.string().trim().max(160),
+	}),
+	z.object({
+		action: z.literal("read"),
+		folder,
+		uid: z.number().int().positive().max(4_294_967_295),
+		uidValidity: z.string().regex(/^[1-9]\d{0,9}$/),
+	}),
+]);
+
+function formatAddresses(
+	addresses?: { name?: string; address?: string }[],
+): string {
+	return (
+		addresses
+			?.map(({ name, address }) =>
+				name && address ? `${name} <${address}>` : (address ?? name ?? ""),
+			)
+			.filter(Boolean)
+			.join(", ") ?? ""
+	);
+}
+
+@Controller("mailbox/purelymail")
+export class PurelymailReadController {
+	private active = false;
+
+	constructor(
+		private readonly config: ConfigService<EnvironmentVariables, true>,
+	) {}
+
+	@AllowAnonymous()
+	@Header("Cache-Control", "private, no-store")
+	@HttpCode(200)
+	@Post()
+	async execute(
+		@RequestHeaders("cookie") cookie: string | undefined,
+		@Body() body: unknown,
+	) {
+		const session = cookie
+			? await auth.api.getSession({ headers: new Headers({ cookie }) })
+			: null;
+		if (!session) throw new UnauthorizedException();
+		const mailbox = PURELYMAIL_IMAP.lumensMailbox;
+		if (
+			session.user.email.toLowerCase() !== mailbox ||
+			isOwnedMailboxExcluded(session.user.id, PURELYMAIL_IMAP.source, mailbox)
+		) {
+			throw new ForbiddenException();
+		}
+		const parsed = requestSchema.safeParse(body);
+		if (!parsed.success) throw new BadRequestException("Invalid mailbox request.");
+		const password = this.config
+			.get("PURELYMAIL_LUMENS_IMAP_PASSWORD", { infer: true })
+			?.trim();
+		if (!password) {
+			throw new ServiceUnavailableException("Purelymail is not configured.");
+		}
+		if (this.active) {
+			throw new HttpException("A mailbox read is in progress.", HttpStatus.TOO_MANY_REQUESTS);
+		}
+		const client = createPurelymailClient(mailbox, password);
+		this.active = true;
+		try {
+			await client.connect();
+			const path =
+				parsed.data.folder === "sent"
+					? await discoverSentFolder(client)
+					: PURELYMAIL_IMAP.inbox;
+			const lock = await client.getMailboxLock(path, { readOnly: true });
+			try {
+				if (!client.mailbox) throw new Error("Folder unavailable.");
+				const uidValidity = client.mailbox.uidValidity.toString();
+				if (parsed.data.action === "search") {
+					return await this.search(client, uidValidity, parsed.data.query);
+				}
+				if (parsed.data.uidValidity !== uidValidity) {
+					throw new ConflictException("Mailbox changed. Run the search again.");
+				}
+				return await this.read(client, parsed.data.uid);
+			} finally {
+				lock.release();
+			}
+		} catch (error) {
+			if (error instanceof HttpException) throw error;
+			throw new ServiceUnavailableException("Purelymail could not read this folder.");
+		} finally {
+			client.close();
+			this.active = false;
+		}
+	}
+
+	private async search(client: ImapFlow, uidValidity: string, query: string) {
+		const since = new Date();
+		since.setUTCDate(since.getUTCDate() - PURELYMAIL_IMAP.searchDays);
+		const found = await client.search(
+			{
+				since,
+				...(query
+					? { or: [{ from: query }, { to: query }, { subject: query }, { body: query }] }
+					: {}),
+			},
+			{ uid: true },
+		);
+		if (!Array.isArray(found)) throw new Error("Search failed.");
+		const newest = found.sort((left, right) => right - left);
+		const uids = newest.slice(0, PURELYMAIL_IMAP.searchResultLimit);
+		const messages = uids.length
+			? await client.fetchAll(uids, { envelope: true, internalDate: true }, { uid: true })
+			: [];
+		return {
+			uidValidity,
+			messages: messages
+				.sort((left, right) => right.uid - left.uid)
+				.map(({ uid, envelope, internalDate }) => ({
+					uid,
+					subject: envelope?.subject || "(No subject)",
+					from: formatAddresses(envelope?.from),
+					to: formatAddresses(envelope?.to),
+					date: envelope?.date ?? internalDate ?? null,
+				})),
+		};
+	}
+
+	private async read(client: ImapFlow, uid: number) {
+		const message = await client.fetchOne(
+			String(uid),
+			{ size: true, source: { maxLength: PURELYMAIL_IMAP.maxMessageBytes + 1 } },
+			{ uid: true },
+		);
+		if (!message || !message.source) {
+			throw new NotFoundException("Message is no longer in this folder.");
+		}
+		if ((message.size ?? message.source.length) > PURELYMAIL_IMAP.maxMessageBytes) {
+			throw new BadRequestException("Message is too large to preview.");
+		}
+		const parsed = await simpleParser(message.source, {
+			skipImageLinks: true,
+			skipTextToHtml: true,
+			maxHtmlLengthToParse: PURELYMAIL_IMAP.maxMessageBytes,
+		});
+		const text = parsed.text?.trim() ?? "";
+		return {
+			body: text.slice(0, PURELYMAIL_IMAP.bodyPreviewChars),
+			truncated: text.length > PURELYMAIL_IMAP.bodyPreviewChars,
+		};
+	}
+}
