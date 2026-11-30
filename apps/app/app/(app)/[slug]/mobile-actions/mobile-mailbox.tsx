@@ -94,7 +94,9 @@ export function MobileMailbox() {
 			setPreview({ message: item, content });
 		} catch (failure) {
 			setError(
-				failure instanceof Error ? failure.message : "Message could not be opened.",
+				failure instanceof Error
+					? failure.message
+					: "Message could not be opened.",
 			);
 		} finally {
 			setPending(false);
@@ -115,7 +117,7 @@ export function MobileMailbox() {
 						if (!pending) void search();
 					}}
 				>
-					<div className="flex flex-wrap gap-2" aria-label="Mail folder">
+					<div className="flex flex-wrap gap-2">
 						{(["inbox", "sent"] as const).map((option) => (
 							<Button
 								key={option}
@@ -171,8 +173,8 @@ export function MobileMailbox() {
 						{preview.content.truncated ? <p>Preview shortened.</p> : null}
 					</article>
 				) : (
-					results && (
-						results.messages.length ? (
+					results &&
+						(results.messages.length ? (
 							<ul className="grid gap-2">
 								{results.messages.map((item) => (
 									<li key={item.uid} className="min-w-0">
@@ -195,8 +197,7 @@ export function MobileMailbox() {
 							</ul>
 						) : (
 							<p>No matching messages.</p>
-						)
-					)
+						))
 				)}
 			</CardContent>
 		</Card>
