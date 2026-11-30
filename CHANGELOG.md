@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.1](https://github.com/lumenstech/crm/compare/v1.23.0...v1.23.1) (2026-11-30)
+
+
+### Fixes
+
+* **mailbox:** read PartWall mail from its Gmail account ([6c68160](https://github.com/lumenstech/crm/commit/6c681604093636a75a8c39f3d9bc226e946109f0))
+
 ## [1.23.0](https://github.com/lumenstech/crm/compare/v1.22.0...v1.23.0) (2026-11-30)
 
 
