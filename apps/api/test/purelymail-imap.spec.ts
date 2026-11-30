@@ -5,12 +5,27 @@ import {
 	readPurelymailMailboxCursors,
 	selectPurelymailUids,
 } from "../src/mailbox/purelymail-imap.cursor";
+import { PURELYMAIL_ACCOUNTS } from "../src/mailbox/purelymail-imap.config";
 import { parseIncomingMessage } from "../src/mailbox/purelymail-imap.service";
 
 const sent = { folder: "Sent", uidValidity: "123", uid: 42 };
 const inbox = { folder: "INBOX", uidValidity: "321", uid: 74 };
 
 describe("Purelymail folder synchronization", () => {
+	it("registers PartWall separately and preserves all three mailbox checkpoints", () => {
+		expect(PURELYMAIL_ACCOUNTS).toContainEqual({
+			mailbox: "info@partwall.com",
+			businessUnit: "partwall",
+			passwordKey: "PURELYMAIL_PARTWALL_IMAP_PASSWORD",
+		});
+		const all = {
+			"sales@data-gear.com": { sent, inbox },
+			"danny@lumenstechnology.com": { sent: null, inbox },
+			"info@partwall.com": { sent, inbox: { ...inbox, uid: 97 } },
+		};
+		expect(readPurelymailMailboxCursors(JSON.stringify(all))).toEqual(all);
+	});
+
 	it("preserves the legacy Sent checkpoint when adding Inbox", () => {
 		expect(readPurelymailCursors(JSON.stringify(sent))).toEqual({
 			sent,

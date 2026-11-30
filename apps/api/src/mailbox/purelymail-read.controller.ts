@@ -29,14 +29,19 @@ import {
 } from "./purelymail-imap.service";
 
 const folder = z.enum(["inbox", "sent"]);
+const readableMailbox = z
+	.enum([PURELYMAIL_IMAP.lumensMailbox, PURELYMAIL_IMAP.partwallMailbox])
+	.default(PURELYMAIL_IMAP.lumensMailbox);
 const requestSchema = z.discriminatedUnion("action", [
 	z.object({
 		action: z.literal("search"),
+		mailbox: readableMailbox,
 		folder,
 		query: z.string().trim().max(160),
 	}),
 	z.object({
 		action: z.literal("read"),
+		mailbox: readableMailbox,
 		folder,
 		uid: z.number().int().positive().max(4_294_967_295),
 		uidValidity: z.string().regex(/^[1-9]\d{0,9}$/),
@@ -74,16 +79,20 @@ export class PurelymailReadController {
 			? await auth.api.getSession({ headers: new Headers({ cookie }) })
 			: null;
 		if (!session) throw new UnauthorizedException();
-		const mailbox = PURELYMAIL_IMAP.lumensMailbox;
-		if (
-			session.user.email.toLowerCase() !== mailbox ||
-			isOwnedMailboxExcluded(session.user.id, PURELYMAIL_IMAP.source, mailbox)
-		) {
+		if (session.user.email.toLowerCase() !== PURELYMAIL_IMAP.lumensMailbox) {
 			throw new ForbiddenException();
 		}
 		const input = parseRequest(request.rawBody);
+		const mailbox = input.mailbox;
+		if (isOwnedMailboxExcluded(session.user.id, PURELYMAIL_IMAP.source, mailbox)) {
+			throw new ForbiddenException();
+		}
+		const passwordKey =
+			mailbox === PURELYMAIL_IMAP.partwallMailbox
+				? "PURELYMAIL_PARTWALL_IMAP_PASSWORD"
+				: "PURELYMAIL_LUMENS_IMAP_PASSWORD";
 		const password = this.config
-			.get("PURELYMAIL_LUMENS_IMAP_PASSWORD", { infer: true })
+			.get(passwordKey, { infer: true })
 			?.trim();
 		if (!password) {
 			throw new ServiceUnavailableException("Purelymail is not configured.");

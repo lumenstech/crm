@@ -210,6 +210,10 @@ export class EnvironmentVariables {
 
 	@IsOptional()
 	@IsString()
+	PURELYMAIL_PARTWALL_IMAP_PASSWORD?: string;
+
+	@IsOptional()
+	@IsString()
 	PURELYMAIL_SYNC_USER_EMAIL?: string;
 }
 
