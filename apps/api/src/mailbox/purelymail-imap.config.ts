@@ -12,6 +12,9 @@ export const PURELYMAIL_IMAP = {
 	connectionTimeoutMs: 10_000,
 	greetingTimeoutMs: 10_000,
 	socketTimeoutMs: 30_000,
+	searchResultLimit: 20,
+	searchDays: 90,
+	bodyPreviewChars: 24_000,
 } as const;
 
 export const PURELYMAIL_ACCOUNTS = [
