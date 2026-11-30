@@ -13,7 +13,7 @@ Remote MCP facade for Comp CRM.
 - `create_business_unit_opportunity`
 - `record_interaction`
 - `list_record_interactions`
-- `search_mailbox` (OAuth only; Danny's verified Purelymail Inbox or Sent, last 90 days)
+- `search_mailbox` (OAuth only; approved Lumens or Data-Gear Purelymail Inbox or Sent, last 90 days)
 - `read_mailbox_message` (OAuth only; read-only message preview)
 
 The required workflow is global search first, reuse and associate existing records, ingest only genuinely new records, then create qualified opportunities after association.
@@ -52,8 +52,9 @@ The MCP endpoint requires `Authorization: Bearer ...`.
 The mailbox tools are registered only for a verified OAuth identity whose email is
 `danny@lumenstechnology.com`. Legacy shared caller tokens retain the existing
 CRM tools but cannot access mailbox tools. Mailbox access is enforced again by
-the CRM API, including the exact mailbox, read-only IMAP mode, and the 90-day
-window.
+the CRM API, including an exact allowlist (`danny@lumenstechnology.com` and
+`sales@data-gear.com`), mailbox exclusions, read-only IMAP mode, and the 90-day
+window. Other mailboxes remain denied.
 
 The WhatsApp webhook verifies Meta signatures. Inbound messages match contacts by normalized phone number. Unique matches become CRM activities. Unknown or ambiguous senders enter the existing lead-ingest queue.
 
