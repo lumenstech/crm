@@ -1,5 +1,6 @@
 export const PURELYMAIL_IMAP = {
 	host: "imap.purelymail.com",
+	gmailHost: "imap.gmail.com",
 	port: 993,
 	secure: true,
 	mailbox: "sales@data-gear.com",
@@ -21,18 +22,24 @@ export const PURELYMAIL_IMAP = {
 export const PURELYMAIL_ACCOUNTS = [
 	{
 		mailbox: PURELYMAIL_IMAP.mailbox,
+		login: PURELYMAIL_IMAP.mailbox,
+		host: PURELYMAIL_IMAP.host,
 		businessUnit: "data-gear",
 		passwordKey: "PURELYMAIL_IMAP_PASSWORD",
 	},
 	{
 		mailbox: PURELYMAIL_IMAP.lumensMailbox,
+		login: PURELYMAIL_IMAP.lumensMailbox,
+		host: PURELYMAIL_IMAP.host,
 		businessUnit: "lumens-technology",
 		passwordKey: "PURELYMAIL_LUMENS_IMAP_PASSWORD",
 	},
 	{
 		mailbox: PURELYMAIL_IMAP.partwallMailbox,
+		login: "partwall0@gmail.com",
+		host: PURELYMAIL_IMAP.gmailHost,
 		businessUnit: "partwall",
-		passwordKey: "PURELYMAIL_PARTWALL_IMAP_PASSWORD",
+		passwordKey: "GMAIL_PARTWALL_IMAP_APP_PASSWORD",
 	},
 ] as const;
 

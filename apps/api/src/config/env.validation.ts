@@ -210,7 +210,7 @@ export class EnvironmentVariables {
 
 	@IsOptional()
 	@IsString()
-	PURELYMAIL_PARTWALL_IMAP_PASSWORD?: string;
+	GMAIL_PARTWALL_IMAP_APP_PASSWORD?: string;
 
 	@IsOptional()
 	@IsString()
