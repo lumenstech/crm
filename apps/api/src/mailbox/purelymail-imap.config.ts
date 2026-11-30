@@ -3,6 +3,8 @@ export const PURELYMAIL_IMAP = {
 	port: 993,
 	secure: true,
 	mailbox: "sales@data-gear.com",
+	lumensMailbox: "danny@lumenstechnology.com",
+	inbox: "INBOX",
 	source: "purelymail" as const,
 	maxMessagesPerTick: 50,
 	maxMessageBytes: 512_000,
@@ -11,3 +13,18 @@ export const PURELYMAIL_IMAP = {
 	greetingTimeoutMs: 10_000,
 	socketTimeoutMs: 30_000,
 } as const;
+
+export const PURELYMAIL_ACCOUNTS = [
+	{
+		mailbox: PURELYMAIL_IMAP.mailbox,
+		businessUnit: "data-gear",
+		passwordKey: "PURELYMAIL_IMAP_PASSWORD",
+	},
+	{
+		mailbox: PURELYMAIL_IMAP.lumensMailbox,
+		businessUnit: "lumens-technology",
+		passwordKey: "PURELYMAIL_LUMENS_IMAP_PASSWORD",
+	},
+] as const;
+
+export type PurelymailAccount = (typeof PURELYMAIL_ACCOUNTS)[number];
