@@ -27,9 +27,9 @@ import {
 	type PurelymailAccount,
 } from "./purelymail-imap.config";
 import {
+	currentPurelymailUid,
 	type PurelymailCursor,
 	type PurelymailFolderCursors,
-	currentPurelymailUid,
 	readPurelymailMailboxCursors,
 	selectPurelymailUids,
 } from "./purelymail-imap.cursor";
@@ -91,9 +91,7 @@ export class PurelymailImapService
 			?.trim()
 			.toLowerCase();
 		this.accounts = PURELYMAIL_ACCOUNTS.flatMap((account) => {
-			const password = config
-				.get(account.passwordKey, { infer: true })
-				?.trim();
+			const password = config.get(account.passwordKey, { infer: true })?.trim();
 			return password ? [{ ...account, password }] : [];
 		});
 	}
@@ -202,7 +200,9 @@ export class PurelymailImapService
 		await this.state.settle(row.id, {
 			cursor: JSON.stringify(cursors),
 			status:
-				summary.status === "ok" ? GoogleSyncStatus.IDLE : GoogleSyncStatus.FAILED,
+				summary.status === "ok"
+					? GoogleSyncStatus.IDLE
+					: GoogleSyncStatus.FAILED,
 			lastError:
 				summary.status === "failed" ? "Purelymail mailbox sync failed." : null,
 		});
@@ -288,7 +288,8 @@ export class PurelymailImapService
 	): Promise<PurelymailCursor> {
 		const lock = await client.getMailboxLock(folder, { readOnly: true });
 		try {
-			if (!client.mailbox) throw new Error("Purelymail did not select a folder.");
+			if (!client.mailbox)
+				throw new Error("Purelymail did not select a folder.");
 			const uidValidity = client.mailbox.uidValidity.toString();
 			if (kind === "sent" && account.mailbox === summary.mailbox) {
 				summary.uidValidity = uidValidity;
@@ -299,7 +300,8 @@ export class PurelymailImapService
 				{ uid: `${lastUid + 1}:*` },
 				{ uid: true },
 			);
-			if (!Array.isArray(found)) throw new Error("Purelymail UID search failed.");
+			if (!Array.isArray(found))
+				throw new Error("Purelymail UID search failed.");
 			const uids = selectPurelymailUids(found, lastUid);
 			if (uids.length === 0) return { ...position, uid: lastUid };
 
@@ -457,7 +459,9 @@ export async function parseIncomingMessage(
 	});
 	const from = participantsOf(parsed.from)[0];
 	if (!from) {
-		throw new MissingPurelymailSender("Purelymail message has no valid sender.");
+		throw new MissingPurelymailSender(
+			"Purelymail message has no valid sender.",
+		);
 	}
 	const to = participantsOf(parsed.to).map((participant) => ({
 		...participant,

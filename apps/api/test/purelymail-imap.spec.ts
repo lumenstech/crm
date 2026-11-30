@@ -25,7 +25,9 @@ describe("Purelymail folder synchronization", () => {
 	it("resumes by folder and UIDVALIDITY and bounds the batch in UID order", () => {
 		expect(currentPurelymailUid(inbox, inbox)).toBe(74);
 		expect(currentPurelymailUid(inbox, sent)).toBe(0);
-		expect(currentPurelymailUid(inbox, { ...inbox, uidValidity: "322" })).toBe(0);
+		expect(currentPurelymailUid(inbox, { ...inbox, uidValidity: "322" })).toBe(
+			0,
+		);
 		const found = Array.from({ length: 80 }, (_, i) => 150 - i);
 		expect(selectPurelymailUids(found, 74)).toEqual(
 			Array.from({ length: 50 }, (_, i) => 75 + i),

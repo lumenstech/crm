@@ -36,7 +36,9 @@ export function readPurelymailMailboxCursors(
 	}
 }
 
-export function readPurelymailCursors(value: string | null): PurelymailFolderCursors {
+export function readPurelymailCursors(
+	value: string | null,
+): PurelymailFolderCursors {
 	const empty = { sent: null, inbox: null };
 	if (!value) return empty;
 	try {
@@ -60,7 +62,10 @@ export function currentPurelymailUid(
 		: 0;
 }
 
-export function selectPurelymailUids(found: number[], lastUid: number): number[] {
+export function selectPurelymailUids(
+	found: number[],
+	lastUid: number,
+): number[] {
 	return found
 		.filter((uid) => uid > lastUid)
 		.sort((left, right) => left - right)
