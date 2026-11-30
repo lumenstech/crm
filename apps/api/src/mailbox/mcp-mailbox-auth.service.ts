@@ -61,13 +61,12 @@ export class McpMailboxAuthService {
 
 		const user = await this.db.user.findUnique({
 			where: { id: userId },
-			select: { id: true, email: true, emailVerified: true },
+			select: { id: true, email: true },
 		});
 		if (
 			!user ||
 			!isDannyMcpMailboxIdentity({
 				email: user.email,
-				emailVerified: user.emailVerified,
 				mailbox: DANNY_PURELYMAIL_MAILBOX,
 			})
 		) {
