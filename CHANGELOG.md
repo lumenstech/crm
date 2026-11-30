@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.0](https://github.com/lumenstech/crm/compare/v1.22.0...v1.23.0) (2026-11-30)
+
+
+### Features
+
+* **mailbox:** add PartWall Purelymail sync and mobile search ([8af1251](https://github.com/lumenstech/crm/commit/8af12518e4ceb208242748677fc560e23ce4fc49))
+
 ## [1.22.0](https://github.com/lumenstech/crm/compare/v1.21.0...v1.22.0) (2026-11-30)
 
 
