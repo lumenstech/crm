@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.2](https://github.com/lumenstech/crm/compare/v1.23.1...v1.23.2) (2026-11-30)
+
+
+### Fixes
+
+* restore ChatGPT OAuth and add mailbox MCP tools ([2e24ff3](https://github.com/lumenstech/crm/commit/2e24ff302779a64a64502f323360f07dfa7d56c4))
+
 ## [1.23.1](https://github.com/lumenstech/crm/compare/v1.23.0...v1.23.1) (2026-11-30)
 
 

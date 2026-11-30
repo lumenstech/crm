@@ -10,6 +10,8 @@ import {
 	listCompanyOutreachHistoryInput,
 	listRecordBusinessUnitsInput,
 	listRecordInteractionsInput,
+	mailboxReadInput,
+	mailboxSearchInput,
 	preflightOutreachInput,
 	recordInteractionInput,
 	reserveOutreachInput,
@@ -28,7 +30,14 @@ function result(value: SignalPayloadValue) {
 	};
 }
 
-export function createCrmMcpServer(client: CrmClient): McpServer {
+export type McpMailboxAccess = {
+	authorization: string;
+};
+
+export function createCrmMcpServer(
+	client: CrmClient,
+	options: { mailboxAccess?: McpMailboxAccess } = {},
+): McpServer {
 	const server = new McpServer({
 		name: "comp-crm",
 		version: "1.0.0",
@@ -218,6 +227,40 @@ export function createCrmMcpServer(client: CrmClient): McpServer {
 				),
 			),
 	);
+
+	if (options.mailboxAccess) {
+		server.registerTool(
+			"search_mailbox",
+			{
+				description:
+					"Read-only search of Danny's exact Purelymail mailbox, limited server-side to the last 90 days. Search Inbox or Sent with optional ISO date bounds and cursor pagination.",
+				inputSchema: mailboxSearchInput.shape,
+			},
+			async (input) =>
+				result(
+					await client.mailboxSearch(
+						mailboxSearchInput.parse(input),
+						options.mailboxAccess?.authorization ?? "",
+					),
+				),
+		);
+
+		server.registerTool(
+			"read_mailbox_message",
+			{
+				description:
+					"Read-only preview of one message from Danny's exact Purelymail Inbox or Sent folder. Use the uid and uidValidity returned by search_mailbox.",
+				inputSchema: mailboxReadInput.shape,
+			},
+			async (input) =>
+				result(
+					await client.mailboxRead(
+						mailboxReadInput.parse(input),
+						options.mailboxAccess?.authorization ?? "",
+					),
+				),
+		);
+	}
 
 	return server;
 }

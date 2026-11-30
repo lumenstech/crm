@@ -73,6 +73,28 @@ export const searchCrmInput = z.object({
 	q: z.string().trim().min(1).max(320),
 });
 
+export const mailboxFolder = z.enum(["inbox", "sent"]);
+export const mailboxSearchInput = z.object({
+	mailbox: z.string().trim().email().max(320),
+	folder: mailboxFolder,
+	query: z.string().trim().max(160).default(""),
+	from: z.iso.datetime({ offset: true }).optional(),
+	to: z.iso.datetime({ offset: true }).optional(),
+	cursor: z
+		.string()
+		.regex(/^[1-9]\d{0,9}$/)
+		.optional(),
+	limit: z.number().int().min(1).max(50).default(20),
+});
+export const mailboxReadInput = z.object({
+	mailbox: z.string().trim().email().max(320),
+	folder: mailboxFolder,
+	uid: z.number().int().positive().max(4_294_967_295),
+	uidValidity: z.string().regex(/^[1-9]\d{0,9}$/),
+});
+export type MailboxSearchInput = z.infer<typeof mailboxSearchInput>;
+export type MailboxReadInput = z.infer<typeof mailboxReadInput>;
+
 export const signalPayloadValue = z.json();
 export const jsonObject = z.record(z.string(), signalPayloadValue);
 export type SignalPayloadValue = z.infer<typeof signalPayloadValue>;
