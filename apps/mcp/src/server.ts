@@ -233,7 +233,7 @@ export function createCrmMcpServer(
 			"search_mailbox",
 			{
 				description:
-					"Read-only search of Danny's exact Purelymail mailbox, limited server-side to the last 90 days. Search Inbox or Sent with optional ISO date bounds and cursor pagination.",
+					"Read-only search of the authenticated owner's approved Lumens or Data-Gear Purelymail mailbox, limited server-side to the last 90 days. Search Inbox or Sent with optional ISO date bounds and cursor pagination.",
 				inputSchema: mailboxSearchInput.shape,
 			},
 			async (input) =>
@@ -249,7 +249,7 @@ export function createCrmMcpServer(
 			"read_mailbox_message",
 			{
 				description:
-					"Read-only preview of one message from Danny's exact Purelymail Inbox or Sent folder. Use the uid and uidValidity returned by search_mailbox.",
+					"Read-only preview of one message from the authenticated owner's approved Lumens or Data-Gear Purelymail Inbox or Sent folder. Use the uid and uidValidity returned by search_mailbox.",
 				inputSchema: mailboxReadInput.shape,
 			},
 			async (input) =>
