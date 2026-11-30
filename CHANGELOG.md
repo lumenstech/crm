@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.0](https://github.com/lumenstech/crm/compare/v1.21.0...v1.22.0) (2026-11-30)
+
+
+### Features
+
+* **app:** search Lumens email from Mobile CRM ([2e266a7](https://github.com/lumenstech/crm/commit/2e266a7219f4b323aed8c0fbf255f9614887fda8))
+
 ## [1.21.0](https://github.com/lumenstech/crm/compare/v1.20.0...v1.21.0) (2026-11-30)
 
 
