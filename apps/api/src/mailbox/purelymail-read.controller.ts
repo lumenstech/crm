@@ -22,8 +22,9 @@ import { z } from "zod";
 import type { EnvironmentVariables } from "../config/env.validation";
 import { isOwnedMailboxExcluded } from "../config/mailbox-exclusion";
 import type { RawBodyRequest } from "../create-app";
-import { PURELYMAIL_IMAP } from "./purelymail-imap.config";
+import { PARTWALL_ZOHO_IMAP, PURELYMAIL_IMAP } from "./purelymail-imap.config";
 import {
+	createPartwallZohoClient,
 	createPurelymailClient,
 	discoverSentFolder,
 } from "./purelymail-imap.service";
@@ -91,11 +92,11 @@ export class PurelymailReadController {
 		}
 		const passwordKey =
 			mailbox === PURELYMAIL_IMAP.partwallMailbox
-				? "PURELYMAIL_PARTWALL_IMAP_PASSWORD"
+				? PARTWALL_ZOHO_IMAP.passwordKey
 				: "PURELYMAIL_LUMENS_IMAP_PASSWORD";
 		const password = this.config.get(passwordKey, { infer: true })?.trim();
 		if (!password) {
-			throw new ServiceUnavailableException("Purelymail is not configured.");
+			throw new ServiceUnavailableException("Mailbox is not configured.");
 		}
 		if (this.active) {
 			throw new HttpException(
@@ -103,7 +104,10 @@ export class PurelymailReadController {
 				HttpStatus.TOO_MANY_REQUESTS,
 			);
 		}
-		const client = createPurelymailClient(mailbox, password);
+		const client =
+			mailbox === PARTWALL_ZOHO_IMAP.mailbox
+				? createPartwallZohoClient(password)
+				: createPurelymailClient(mailbox, password);
 		this.active = true;
 		try {
 			await client.connect();
@@ -128,7 +132,7 @@ export class PurelymailReadController {
 		} catch (error) {
 			if (error instanceof HttpException) throw error;
 			throw new ServiceUnavailableException(
-				"Purelymail could not read this folder.",
+				"Mail provider could not read this folder.",
 			);
 		} finally {
 			client.close();
