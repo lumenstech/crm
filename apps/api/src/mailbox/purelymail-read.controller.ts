@@ -184,7 +184,7 @@ export class PurelymailReadController {
 			},
 			{ uid: true },
 		);
-		if (!message?.source) {
+		if (message === false || !message.source) {
 			throw new NotFoundException("Message is no longer in this folder.");
 		}
 		if (
