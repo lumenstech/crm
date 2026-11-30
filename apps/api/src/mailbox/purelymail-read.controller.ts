@@ -1,7 +1,6 @@
 import { auth } from "@crm/auth";
 import {
 	BadRequestException,
-	Body,
 	ConflictException,
 	Controller,
 	ForbiddenException,
@@ -11,7 +10,7 @@ import {
 	HttpStatus,
 	NotFoundException,
 	Post,
-	Headers as RequestHeaders,
+	Req,
 	ServiceUnavailableException,
 	UnauthorizedException,
 } from "@nestjs/common";
@@ -22,6 +21,7 @@ import { simpleParser } from "mailparser";
 import { z } from "zod";
 import type { EnvironmentVariables } from "../config/env.validation";
 import { isOwnedMailboxExcluded } from "../config/mailbox-exclusion";
+import type { RawBodyRequest } from "../create-app";
 import { PURELYMAIL_IMAP } from "./purelymail-imap.config";
 import {
 	createPurelymailClient,
@@ -68,10 +68,8 @@ export class PurelymailReadController {
 	@Header("Cache-Control", "private, no-store")
 	@HttpCode(200)
 	@Post()
-	async execute(
-		@RequestHeaders("cookie") cookie: string | undefined,
-		@Body() body: z.input<typeof requestSchema>,
-	) {
+	async execute(@Req() request: RawBodyRequest) {
+		const cookie = request.headers.cookie;
 		const session = cookie
 			? await auth.api.getSession({ headers: new Headers({ cookie }) })
 			: null;
@@ -83,10 +81,7 @@ export class PurelymailReadController {
 		) {
 			throw new ForbiddenException();
 		}
-		const parsed = requestSchema.safeParse(body);
-		if (!parsed.success) {
-			throw new BadRequestException("Invalid mailbox request.");
-		}
+		const input = parseRequest(request.rawBody);
 		const password = this.config
 			.get("PURELYMAIL_LUMENS_IMAP_PASSWORD", { infer: true })
 			?.trim();
@@ -104,20 +99,20 @@ export class PurelymailReadController {
 		try {
 			await client.connect();
 			const path =
-				parsed.data.folder === "sent"
+				input.folder === "sent"
 					? await discoverSentFolder(client)
 					: PURELYMAIL_IMAP.inbox;
 			const lock = await client.getMailboxLock(path, { readOnly: true });
 			try {
 				if (!client.mailbox) throw new Error("Folder unavailable.");
 				const uidValidity = client.mailbox.uidValidity.toString();
-				if (parsed.data.action === "search") {
-					return await this.search(client, uidValidity, parsed.data.query);
+				if (input.action === "search") {
+					return await this.search(client, uidValidity, input.query);
 				}
-				if (parsed.data.uidValidity !== uidValidity) {
+				if (input.uidValidity !== uidValidity) {
 					throw new ConflictException("Mailbox changed. Run the search again.");
 				}
-				return await this.read(client, parsed.data.uid);
+				return await this.read(client, input.uid);
 			} finally {
 				lock.release();
 			}
@@ -198,5 +193,13 @@ export class PurelymailReadController {
 			body: text.slice(0, PURELYMAIL_IMAP.bodyPreviewChars),
 			truncated: text.length > PURELYMAIL_IMAP.bodyPreviewChars,
 		};
+	}
+}
+
+function parseRequest(body: Buffer | undefined): z.infer<typeof requestSchema> {
+	try {
+		return requestSchema.parse(JSON.parse(body?.toString("utf8") ?? ""));
+	} catch {
+		throw new BadRequestException("Invalid mailbox request.");
 	}
 }
