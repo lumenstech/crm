@@ -9,10 +9,12 @@ import { MailboxApiClient } from "./mailbox-api.client";
 import { MailboxMatchService } from "./mailbox-match.service";
 import { MailboxTokenService } from "./mailbox-token.service";
 import { PurelymailImapService } from "./purelymail-imap.service";
+import { PurelymailReadController } from "./purelymail-read.controller";
 import { SyncStateService } from "./sync-state.service";
 import { ThreadWriterService } from "./thread-writer.service";
 
 @Module({
+	controllers: [PurelymailReadController],
 	imports: [
 		AgentModule,
 		BusinessUnitsModule,

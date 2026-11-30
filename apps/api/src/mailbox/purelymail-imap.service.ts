@@ -228,20 +228,7 @@ export class PurelymailImapService
 		context: Awaited<ReturnType<ThreadWriterService["context"]>>,
 		summary: PurelymailPollSummary,
 	): Promise<void> {
-		const client = new ImapFlow({
-			host: PURELYMAIL_IMAP.host,
-			port: PURELYMAIL_IMAP.port,
-			secure: PURELYMAIL_IMAP.secure,
-			servername: PURELYMAIL_IMAP.host,
-			auth: { user: account.mailbox, pass: account.password },
-			disableAutoIdle: true,
-			logger: false,
-			connectionTimeout: PURELYMAIL_IMAP.connectionTimeoutMs,
-			greetingTimeout: PURELYMAIL_IMAP.greetingTimeoutMs,
-			socketTimeout: PURELYMAIL_IMAP.socketTimeoutMs,
-			maxLiteralSize: PURELYMAIL_IMAP.maxMessageBytes + 1,
-			maxResponseSize: PURELYMAIL_IMAP.maxMessageBytes + 16_384,
-		});
+		const client = createPurelymailClient(account.mailbox, account.password);
 
 		try {
 			await client.connect();
@@ -428,7 +415,27 @@ export class PurelymailImapService
 	}
 }
 
-async function discoverSentFolder(client: ImapFlow): Promise<string> {
+export function createPurelymailClient(
+	mailbox: PurelymailAccount["mailbox"],
+	password: string,
+): ImapFlow {
+	return new ImapFlow({
+		host: PURELYMAIL_IMAP.host,
+		port: PURELYMAIL_IMAP.port,
+		secure: PURELYMAIL_IMAP.secure,
+		servername: PURELYMAIL_IMAP.host,
+		auth: { user: mailbox, pass: password },
+		disableAutoIdle: true,
+		logger: false,
+		connectionTimeout: PURELYMAIL_IMAP.connectionTimeoutMs,
+		greetingTimeout: PURELYMAIL_IMAP.greetingTimeoutMs,
+		socketTimeout: PURELYMAIL_IMAP.socketTimeoutMs,
+		maxLiteralSize: PURELYMAIL_IMAP.maxMessageBytes + 1,
+		maxResponseSize: PURELYMAIL_IMAP.maxMessageBytes + 16_384,
+	});
+}
+
+export async function discoverSentFolder(client: ImapFlow): Promise<string> {
 	const folders = await client.list();
 	const special = folders.find(
 		(folder) => folder.specialUse?.toLowerCase() === "\\sent",
