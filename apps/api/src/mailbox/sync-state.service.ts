@@ -92,6 +92,7 @@ export class SyncStateService {
 		update: {
 			cursor?: string | null;
 			status: GoogleSyncStatus;
+			lastError?: string | null;
 		},
 	): Promise<void> {
 		await this.db.mailboxSync.update({
@@ -99,7 +100,7 @@ export class SyncStateService {
 			data: {
 				...update,
 				lastSyncedAt: new Date(),
-				lastError: null,
+				lastError: update.lastError ?? null,
 				retryAfter: null,
 			},
 		});

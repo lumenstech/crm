@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.0](https://github.com/lumenstech/crm/compare/v1.20.0...v1.21.0) (2026-11-30)
+
+
+### Features
+
+* **api:** sync Purelymail Inbox and Sent for Data-Gear and Lumens ([1e1153d](https://github.com/lumenstech/crm/commit/1e1153df51f0267d57c15b756fe03e616ae35a77))
+
 ## [1.20.0](https://github.com/lumenstech/crm/compare/v1.19.0...v1.20.0) (2026-11-29)
 
 
