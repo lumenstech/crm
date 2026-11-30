@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.24.0](https://github.com/lumenstech/crm/compare/v1.23.2...v1.24.0) (2026-11-30)
+
+
+### Features
+
+* **api:** oauth mailbox identity ([246ae16](https://github.com/lumenstech/crm/commit/246ae1662aeb1ce06e9d41c3fbc807398be02928))
+
 ## [1.23.2](https://github.com/lumenstech/crm/compare/v1.23.1...v1.23.2) (2026-11-30)
 
 
