@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import { PURELYMAIL_ACCOUNTS } from "../src/mailbox/purelymail-imap.config";
 import {
 	currentPurelymailUid,
 	readPurelymailCursors,
 	readPurelymailMailboxCursors,
 	selectPurelymailUids,
 } from "../src/mailbox/purelymail-imap.cursor";
-import { PURELYMAIL_ACCOUNTS } from "../src/mailbox/purelymail-imap.config";
 import { parseIncomingMessage } from "../src/mailbox/purelymail-imap.service";
 
 const sent = { folder: "Sent", uidValidity: "123", uid: 42 };

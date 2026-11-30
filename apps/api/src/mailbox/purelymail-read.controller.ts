@@ -84,16 +84,16 @@ export class PurelymailReadController {
 		}
 		const input = parseRequest(request.rawBody);
 		const mailbox = input.mailbox;
-		if (isOwnedMailboxExcluded(session.user.id, PURELYMAIL_IMAP.source, mailbox)) {
+		if (
+			isOwnedMailboxExcluded(session.user.id, PURELYMAIL_IMAP.source, mailbox)
+		) {
 			throw new ForbiddenException();
 		}
 		const passwordKey =
 			mailbox === PURELYMAIL_IMAP.partwallMailbox
 				? "PURELYMAIL_PARTWALL_IMAP_PASSWORD"
 				: "PURELYMAIL_LUMENS_IMAP_PASSWORD";
-		const password = this.config
-			.get(passwordKey, { infer: true })
-			?.trim();
+		const password = this.config.get(passwordKey, { infer: true })?.trim();
 		if (!password) {
 			throw new ServiceUnavailableException("Purelymail is not configured.");
 		}
