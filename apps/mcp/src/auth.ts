@@ -44,7 +44,13 @@ export type OAuthVerifier = {
 	issuer: string;
 	resource: string;
 	resourceMetadataUrl: string;
+	authenticate: (header: string | undefined) => Promise<OAuthIdentity | null>;
 	isAuthorized: (header: string | undefined) => Promise<boolean>;
+};
+
+export type OAuthIdentity = {
+	subject: string;
+	scopes: readonly string[];
 };
 
 export function createOAuthVerifier(): OAuthVerifier {
@@ -57,26 +63,38 @@ export function createOAuthVerifier(): OAuthVerifier {
 		process.env.MCP_RESOURCE_METADATA_URL?.trim() ||
 		`${new URL(resource).origin}/.well-known/oauth-protected-resource`;
 
+	const authenticate = async (
+		header: string | undefined,
+	): Promise<OAuthIdentity | null> => {
+		const token = bearerToken(header);
+		if (token?.split(".").length !== 3) return null;
+		try {
+			const { payload } = await jwtVerify(token, jwks, {
+				issuer,
+				audience: resource,
+			});
+			const scopes =
+				typeof payload.scope === "string"
+					? payload.scope.split(/\s+/).filter(Boolean)
+					: [];
+			if (
+				!scopes.includes("crm:read") ||
+				!scopes.includes("crm:write") ||
+				typeof payload.sub !== "string"
+			) {
+				return null;
+			}
+			return { subject: payload.sub, scopes };
+		} catch {
+			return null;
+		}
+	};
+
 	return {
 		issuer,
 		resource,
 		resourceMetadataUrl,
-		isAuthorized: async (header) => {
-			const token = bearerToken(header);
-			if (token?.split(".").length !== 3) return false;
-			try {
-				const { payload } = await jwtVerify(token, jwks, {
-					issuer,
-					audience: resource,
-				});
-				const scopes =
-					typeof payload.scope === "string"
-						? new Set(payload.scope.split(/\s+/).filter(Boolean))
-						: new Set<string>();
-				return scopes.has("crm:read") && scopes.has("crm:write");
-			} catch {
-				return false;
-			}
-		},
+		authenticate,
+		isAuthorized: async (header) => (await authenticate(header)) !== null,
 	};
 }

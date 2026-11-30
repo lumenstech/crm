@@ -156,10 +156,10 @@ const server = createServer(async (req, res) => {
 
 		const authorization = headerValue(req.headers.authorization);
 		const legacyAuthorized = isAuthorized(authorization, callerTokens);
-		const oauthAuthorized = legacyAuthorized
-			? false
-			: await oauth.isAuthorized(authorization);
-		if (!(legacyAuthorized || oauthAuthorized)) {
+		const oauthIdentity = legacyAuthorized
+			? null
+			: await oauth.authenticate(authorization);
+		if (!(legacyAuthorized || oauthIdentity)) {
 			res.setHeader(
 				"www-authenticate",
 				`Bearer resource_metadata="${oauth.resourceMetadataUrl}"`,
@@ -169,7 +169,12 @@ const server = createServer(async (req, res) => {
 		}
 
 		const body = await readJson(req);
-		const mcp = createCrmMcpServer(client);
+		const mcp = createCrmMcpServer(
+			client,
+			oauthIdentity && authorization
+				? { mailboxAccess: { authorization } }
+				: undefined,
+		);
 		const transport = new StreamableHTTPServerTransport({
 			sessionIdGenerator: undefined,
 			enableJsonResponse: true,

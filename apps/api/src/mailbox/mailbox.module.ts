@@ -8,6 +8,7 @@ import { MailboxRouter } from "./mailbox.router";
 import { MailboxApiClient } from "./mailbox-api.client";
 import { MailboxMatchService } from "./mailbox-match.service";
 import { MailboxTokenService } from "./mailbox-token.service";
+import { McpMailboxAuthService } from "./mcp-mailbox-auth.service";
 import { PurelymailImapService } from "./purelymail-imap.service";
 import { PurelymailReadController } from "./purelymail-read.controller";
 import { SyncStateService } from "./sync-state.service";
@@ -24,6 +25,7 @@ import { ThreadWriterService } from "./thread-writer.service";
 	providers: [
 		MailboxApiClient,
 		MailboxTokenService,
+		McpMailboxAuthService,
 		MailboxMatchService,
 		HistoricalEmailImportService,
 		MailboxRouter,
@@ -34,6 +36,7 @@ import { ThreadWriterService } from "./thread-writer.service";
 	exports: [
 		MailboxApiClient,
 		MailboxTokenService,
+		McpMailboxAuthService,
 		MailboxMatchService,
 		HistoricalEmailImportService,
 		SyncStateService,
