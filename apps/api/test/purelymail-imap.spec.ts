@@ -12,7 +12,7 @@ const sent = { folder: "Sent", uidValidity: "123", uid: 42 };
 const inbox = { folder: "INBOX", uidValidity: "321", uid: 74 };
 
 describe("Purelymail folder synchronization", () => {
-	it("registers PartWall separately and preserves all three mailbox checkpoints", () => {
+	it("routes mailboxes to their own provider host and credential", () => {
 		expect(PURELYMAIL_ACCOUNTS).toContainEqual({
 			mailbox: "info@partwall.com",
 			host: "imappro.zoho.com",
@@ -25,6 +25,15 @@ describe("Purelymail folder synchronization", () => {
 			businessUnit: "lumens-technology",
 			passwordKey: "PURELYMAIL_LUMENS_IMAP_PASSWORD",
 		});
+		expect(PURELYMAIL_ACCOUNTS).toContainEqual({
+			mailbox: "sales@data-gear.com",
+			host: "imap.purelymail.com",
+			businessUnit: "data-gear",
+			passwordKey: "PURELYMAIL_IMAP_PASSWORD",
+		});
+	});
+
+	it("preserves all three independent mailbox checkpoints", () => {
 		const all = {
 			"sales@data-gear.com": { sent, inbox },
 			"danny@lumenstechnology.com": { sent: null, inbox },
