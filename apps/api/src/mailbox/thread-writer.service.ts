@@ -48,6 +48,7 @@ export type ThreadWriteOptions = {
 	origin: SyncSource;
 	providerThreadId?: string;
 	skipCommandIngest?: boolean;
+	matchParticipants?: readonly Participant[];
 	match?: MatchResult;
 };
 
@@ -180,7 +181,7 @@ export class ThreadWriterService {
 				options.match ??
 				(await this.match.resolve(
 					{
-						participants,
+						participants: options.matchParticipants ?? participants,
 						allowCreate: row.autoCreate && repliedTo,
 						source: RecordSource.EMAIL,
 						ownerId: row.userId,

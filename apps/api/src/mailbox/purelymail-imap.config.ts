@@ -3,6 +3,7 @@ export const PURELYMAIL_IMAP = {
 	port: 993,
 	secure: true,
 	mailbox: "sales@data-gear.com",
+	inbox: "INBOX",
 	source: "purelymail" as const,
 	maxMessagesPerTick: 50,
 	maxMessageBytes: 512_000,

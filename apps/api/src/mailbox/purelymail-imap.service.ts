@@ -12,7 +12,6 @@ import {
 	type EmailAddress,
 	simpleParser,
 } from "mailparser";
-import { z } from "zod";
 import { BusinessUnitsService } from "../business-units/business-units.service";
 import type { EnvironmentVariables } from "../config/env.validation";
 import { InjectDatabase } from "../database/database.constants";
@@ -23,6 +22,12 @@ import {
 	purelymailProviderThreadId,
 } from "./purelymail-identity";
 import { PURELYMAIL_IMAP } from "./purelymail-imap.config";
+import {
+	type PurelymailCursor,
+	currentPurelymailUid,
+	readPurelymailCursors,
+	selectPurelymailUids,
+} from "./purelymail-imap.cursor";
 import { SyncStateService } from "./sync-state.service";
 import {
 	type IncomingMessage,
@@ -83,7 +88,7 @@ export class PurelymailImapService
 	}
 
 	onModuleInit(): void {
-		if (!this.password) {
+		if (!this.password || !this.userEmail) {
 			this.logger.log({
 				message: "Purelymail IMAP synchronization disabled",
 				mailbox: PURELYMAIL_IMAP.mailbox,
@@ -114,7 +119,7 @@ export class PurelymailImapService
 	}
 
 	private async pollAndLog(): Promise<void> {
-		const summary = await this.poll();
+		const summary = await this.poll().catch(() => emptySummary("failed"));
 		this.logger.log({
 			message: "Purelymail IMAP synchronization",
 			status: summary.status,
@@ -180,70 +185,44 @@ export class PurelymailImapService
 		try {
 			await client.connect();
 			const folder = await discoverSentFolder(client);
+			const cursors = readPurelymailCursors(row.cursor);
 			summary.folder = folder;
-			const lock = await client.getMailboxLock(folder);
-			try {
-				if (!client.mailbox) throw new Error("Purelymail did not select Sent.");
-				const uidValidity = client.mailbox.uidValidity.toString();
-				summary.uidValidity = uidValidity;
-				const cursor = parseCursor(row.cursor);
-				const found = await client.search({ all: true }, { uid: true });
-				const uids = (Array.isArray(found) ? found : [])
-					.filter((uid) => cursor === null || uid > cursor.uid)
-					.slice(0, PURELYMAIL_IMAP.maxMessagesPerTick);
-				if (uids.length > 0) {
-					const messages = await client.fetchAll(
-						uids,
-						{
-							uid: true,
-							internalDate: true,
-							size: true,
-							source: {
-								maxLength: PURELYMAIL_IMAP.maxMessageBytes + 1,
-							},
-						},
-						{ uid: true },
-					);
-					const context = await this.writer.context();
-					const mailboxContext = {
-						...context,
-						ourAddresses: new Set([
-							...context.ourAddresses,
-							PURELYMAIL_IMAP.mailbox,
-						]),
-					};
-					for (const message of messages) {
-						await this.processMessage(
-							message,
-							folder,
-							uidValidity,
-							row,
-							mailboxContext,
-							summary,
-						);
-					}
-				}
-				const latestUid = uids.at(-1) ?? cursor?.uid ?? null;
-				await this.state.settle(row.id, {
-					cursor:
-						latestUid === null
-							? row.cursor
-							: JSON.stringify({ folder, uidValidity, uid: latestUid }),
-					status: GoogleSyncStatus.IDLE,
-				});
-			} finally {
-				lock.release();
-			}
-		} catch (error) {
+			const context = await this.writer.context();
+			const mailboxContext = {
+				...context,
+				ourAddresses: new Set([
+					...context.ourAddresses,
+					PURELYMAIL_IMAP.mailbox,
+				]),
+			};
+			const sent = await this.syncFolder(
+				client,
+				folder,
+				"sent",
+				cursors.sent,
+				row,
+				mailboxContext,
+				summary,
+			);
+			const inbox = await this.syncFolder(
+				client,
+				PURELYMAIL_IMAP.inbox,
+				"inbox",
+				cursors.inbox,
+				row,
+				mailboxContext,
+				summary,
+			);
+			await this.state.settle(row.id, {
+				cursor: JSON.stringify({ sent, inbox }),
+				status: GoogleSyncStatus.IDLE,
+			});
+		} catch {
 			summary.status = "failed";
 			summary.failed += 1;
 			await this.state.markFailed(
 				row.id,
-				error instanceof Error ? error.message : String(error),
-			);
-			this.logger.error(
-				{ message: "Purelymail IMAP synchronization failed" },
-				error instanceof Error ? error.stack : String(error),
+				"Purelymail IMAP synchronization failed.",
 			);
 		} finally {
 			if (client.usable) {
@@ -256,14 +235,63 @@ export class PurelymailImapService
 		return summary;
 	}
 
+	private async syncFolder(
+		client: ImapFlow,
+		folder: string,
+		kind: "sent" | "inbox",
+		cursor: PurelymailCursor | null,
+		row: Awaited<ReturnType<SyncStateService["ensure"]>>,
+		context: Awaited<ReturnType<ThreadWriterService["context"]>>,
+		summary: PurelymailPollSummary,
+	): Promise<PurelymailCursor> {
+		const lock = await client.getMailboxLock(folder, { readOnly: true });
+		try {
+			if (!client.mailbox) throw new Error("Purelymail did not select a folder.");
+			const uidValidity = client.mailbox.uidValidity.toString();
+			if (kind === "sent") summary.uidValidity = uidValidity;
+			const position = { folder, uidValidity };
+			const lastUid = currentPurelymailUid(cursor, position);
+			const found = await client.search(
+				{ uid: `${lastUid + 1}:*` },
+				{ uid: true },
+			);
+			if (!Array.isArray(found)) throw new Error("Purelymail UID search failed.");
+			const uids = selectPurelymailUids(found, lastUid);
+			if (uids.length === 0) return { ...position, uid: lastUid };
+
+			const messages = await client.fetchAll(
+				uids,
+				{
+					uid: true,
+					internalDate: true,
+					size: true,
+					source: { maxLength: PURELYMAIL_IMAP.maxMessageBytes + 1 },
+				},
+				{ uid: true },
+			);
+			for (const message of messages) {
+				await this.processMessage(
+					message,
+					{ ...position, kind },
+					row,
+					context,
+					summary,
+				);
+			}
+			return { ...position, uid: uids.at(-1) ?? lastUid };
+		} finally {
+			lock.release();
+		}
+	}
+
 	private async processMessage(
 		message: FetchMessageObject,
-		folder: string,
-		uidValidity: string,
+		position: Omit<PurelymailCursor, "uid"> & { kind: "sent" | "inbox" },
 		row: Awaited<ReturnType<SyncStateService["ensure"]>>,
 		context: Awaited<ReturnType<ThreadWriterService["context"]>>,
 		summary: PurelymailPollSummary,
 	): Promise<void> {
+		const { folder, uidValidity, kind } = position;
 		summary.attempted += 1;
 		if (
 			!message.source ||
@@ -272,12 +300,20 @@ export class PurelymailImapService
 			summary.failed += 1;
 			return;
 		}
-		const incoming = await parseIncomingMessage(
-			message.source,
-			message.uid,
-			uidValidity,
-			message.internalDate,
-		);
+		let incoming: IncomingMessage;
+		try {
+			incoming = await parseIncomingMessage(
+				message.source,
+				message.uid,
+				uidValidity,
+				message.internalDate,
+				kind,
+			);
+		} catch (error) {
+			if (!(error instanceof MissingPurelymailSender)) throw error;
+			summary.failed += 1;
+			return;
+		}
 		const providerMessageId = purelymailImapMessageId({
 			mailbox: PURELYMAIL_IMAP.mailbox,
 			folder,
@@ -285,11 +321,13 @@ export class PurelymailImapService
 			uid: message.uid,
 		});
 		const result = await this.writer.storeDetailed(
-			row,
+			kind === "inbox" ? { userId: row.userId, autoCreate: false } : row,
 			{
 				mailbox: PURELYMAIL_IMAP.mailbox,
 				origin: PURELYMAIL_IMAP.source,
 				providerThreadId: purelymailProviderThreadId(incoming.rootId),
+				skipCommandIngest: kind === "inbox",
+				matchParticipants: kind === "inbox" ? [incoming.from] : undefined,
 			},
 			{ ...incoming, purelymailMessageId: providerMessageId },
 			context,
@@ -325,7 +363,10 @@ export class PurelymailImapService
 					uid: message.uid,
 					status: "UNRESOLVED",
 					reason: "No canonical company or contact match",
-					candidateIds: incoming.recipients.map((recipient) => recipient.email),
+					candidateIds:
+						kind === "inbox"
+							? [incoming.from.email]
+							: incoming.recipients.map((recipient) => recipient.email),
 				},
 				update: { status: "UNRESOLVED", uidValidity, uid: message.uid },
 				select: { id: true },
@@ -349,11 +390,14 @@ async function discoverSentFolder(client: ImapFlow): Promise<string> {
 	throw new Error("Purelymail did not advertise a Sent folder.");
 }
 
+class MissingPurelymailSender extends Error {}
+
 export async function parseIncomingMessage(
 	source: Buffer,
 	uid: number,
 	uidValidity: string,
 	internalDate?: Date | string,
+	kind: "sent" | "inbox" = "sent",
 ): Promise<IncomingMessage> {
 	const parsed = await simpleParser(source, {
 		skipHtmlToText: true,
@@ -362,7 +406,9 @@ export async function parseIncomingMessage(
 		maxHtmlLengthToParse: 0,
 	});
 	const from = participantsOf(parsed.from)[0];
-	if (!from) throw new Error("Purelymail message has no valid sender.");
+	if (!from) {
+		throw new MissingPurelymailSender("Purelymail message has no valid sender.");
+	}
 	const to = participantsOf(parsed.to).map((participant) => ({
 		...participant,
 		kind: "to" as const,
@@ -372,7 +418,8 @@ export async function parseIncomingMessage(
 		kind: "cc" as const,
 	}));
 	const recipients = uniqueRecipients([...to, ...cc]);
-	const fallbackId = `purelymail-${uidValidity}-${uid}@data-gear.com`;
+	const fallbackPrefix = kind === "inbox" ? "purelymail-inbox" : "purelymail";
+	const fallbackId = `${fallbackPrefix}-${uidValidity}-${uid}@data-gear.com`;
 	const rfcMessageId = normaliseMessageId(parsed.messageId ?? fallbackId);
 	const references = Array.isArray(parsed.references)
 		? parsed.references.join(" ")
@@ -427,19 +474,6 @@ function dateOf(value?: Date | string): Date {
 		if (!Number.isNaN(parsed.getTime())) return parsed;
 	}
 	return new Date();
-}
-
-function parseCursor(value: string | null): { uid: number } | null {
-	if (!value) return null;
-	try {
-		const parsed = z
-			.object({ uid: z.number().int() })
-			.strict()
-			.safeParse(JSON.parse(value));
-		return parsed.success ? parsed.data : null;
-	} catch {
-		return null;
-	}
 }
 
 function emptySummary(
