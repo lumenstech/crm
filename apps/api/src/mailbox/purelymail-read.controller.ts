@@ -84,7 +84,9 @@ export class PurelymailReadController {
 			throw new ForbiddenException();
 		}
 		const parsed = requestSchema.safeParse(body);
-		if (!parsed.success) throw new BadRequestException("Invalid mailbox request.");
+		if (!parsed.success) {
+			throw new BadRequestException("Invalid mailbox request.");
+		}
 		const password = this.config
 			.get("PURELYMAIL_LUMENS_IMAP_PASSWORD", { infer: true })
 			?.trim();
@@ -92,7 +94,10 @@ export class PurelymailReadController {
 			throw new ServiceUnavailableException("Purelymail is not configured.");
 		}
 		if (this.active) {
-			throw new HttpException("A mailbox read is in progress.", HttpStatus.TOO_MANY_REQUESTS);
+			throw new HttpException(
+				"A mailbox read is in progress.",
+				HttpStatus.TOO_MANY_REQUESTS,
+			);
 		}
 		const client = createPurelymailClient(mailbox, password);
 		this.active = true;
@@ -118,7 +123,9 @@ export class PurelymailReadController {
 			}
 		} catch (error) {
 			if (error instanceof HttpException) throw error;
-			throw new ServiceUnavailableException("Purelymail could not read this folder.");
+			throw new ServiceUnavailableException(
+				"Purelymail could not read this folder.",
+			);
 		} finally {
 			client.close();
 			this.active = false;
@@ -132,7 +139,14 @@ export class PurelymailReadController {
 			{
 				since,
 				...(query
-					? { or: [{ from: query }, { to: query }, { subject: query }, { body: query }] }
+					? {
+							or: [
+								{ from: query },
+								{ to: query },
+								{ subject: query },
+								{ body: query },
+							],
+						}
 					: {}),
 			},
 			{ uid: true },
@@ -141,7 +155,11 @@ export class PurelymailReadController {
 		const newest = found.sort((left, right) => right - left);
 		const uids = newest.slice(0, PURELYMAIL_IMAP.searchResultLimit);
 		const messages = uids.length
-			? await client.fetchAll(uids, { envelope: true, internalDate: true }, { uid: true })
+			? await client.fetchAll(
+					uids,
+					{ envelope: true, internalDate: true },
+					{ uid: true },
+				)
 			: [];
 		return {
 			uidValidity,
@@ -160,13 +178,18 @@ export class PurelymailReadController {
 	private async read(client: ImapFlow, uid: number) {
 		const message = await client.fetchOne(
 			String(uid),
-			{ size: true, source: { maxLength: PURELYMAIL_IMAP.maxMessageBytes + 1 } },
+			{
+				size: true,
+				source: { maxLength: PURELYMAIL_IMAP.maxMessageBytes + 1 },
+			},
 			{ uid: true },
 		);
 		if (!message || !message.source) {
 			throw new NotFoundException("Message is no longer in this folder.");
 		}
-		if ((message.size ?? message.source.length) > PURELYMAIL_IMAP.maxMessageBytes) {
+		if (
+			(message.size ?? message.source.length) > PURELYMAIL_IMAP.maxMessageBytes
+		) {
 			throw new BadRequestException("Message is too large to preview.");
 		}
 		const parsed = await simpleParser(message.source, {

@@ -27,7 +27,10 @@ const previewResult = z.object({ body: z.string(), truncated: z.boolean() });
 const errorResult = z.object({ message: z.string() });
 type Folder = "inbox" | "sent";
 
-async function mailboxRequest<T>(body: object, schema: z.ZodType<T>): Promise<T> {
+async function mailboxRequest<T>(
+	body: object,
+	schema: z.ZodType<T>,
+): Promise<T> {
 	const response = await fetch("/api/mobile-crm/mailbox", {
 		method: "POST",
 		headers: { "content-type": "application/json" },
@@ -36,7 +39,9 @@ async function mailboxRequest<T>(body: object, schema: z.ZodType<T>): Promise<T>
 	const data = await response.json();
 	if (!response.ok) {
 		const failure = errorResult.safeParse(data);
-		throw new Error(failure.success ? failure.data.message : "Mailbox unavailable.");
+		throw new Error(
+			failure.success ? failure.data.message : "Mailbox unavailable.",
+		);
 	}
 	return schema.parse(data);
 }
@@ -44,7 +49,9 @@ async function mailboxRequest<T>(body: object, schema: z.ZodType<T>): Promise<T>
 export function MobileMailbox() {
 	const [folder, setFolder] = useState<Folder>("inbox");
 	const [query, setQuery] = useState("");
-	const [results, setResults] = useState<z.infer<typeof searchResult> | null>(null);
+	const [results, setResults] = useState<z.infer<typeof searchResult> | null>(
+		null,
+	);
 	const [preview, setPreview] = useState<{
 		message: z.infer<typeof message>;
 		content: z.infer<typeof previewResult>;
@@ -58,9 +65,13 @@ export function MobileMailbox() {
 		setPreview(null);
 		setResults(null);
 		try {
-			setResults(await mailboxRequest({ action: "search", folder, query }, searchResult));
+			setResults(
+				await mailboxRequest({ action: "search", folder, query }, searchResult),
+			);
 		} catch (failure) {
-			setError(failure instanceof Error ? failure.message : "Mailbox search failed.");
+			setError(
+				failure instanceof Error ? failure.message : "Mailbox search failed.",
+			);
 		} finally {
 			setPending(false);
 		}
@@ -72,12 +83,19 @@ export function MobileMailbox() {
 		setError("");
 		try {
 			const content = await mailboxRequest(
-				{ action: "read", folder, uid: item.uid, uidValidity: results.uidValidity },
+				{
+					action: "read",
+					folder,
+					uid: item.uid,
+					uidValidity: results.uidValidity,
+				},
 				previewResult,
 			);
 			setPreview({ message: item, content });
 		} catch (failure) {
-			setError(failure instanceof Error ? failure.message : "Message could not be opened.");
+			setError(
+				failure instanceof Error ? failure.message : "Message could not be opened.",
+			);
 		} finally {
 			setPending(false);
 		}
@@ -94,7 +112,7 @@ export function MobileMailbox() {
 					className="grid gap-3"
 					onSubmit={(event) => {
 						event.preventDefault();
-						void search();
+						if (!pending) void search();
 					}}
 				>
 					<div className="flex flex-wrap gap-2" aria-label="Mail folder">
@@ -124,18 +142,26 @@ export function MobileMailbox() {
 						value={query}
 						onChange={(event) => setQuery(event.target.value)}
 					/>
-					<Button type="submit" disabled={pending}>Search last 90 days</Button>
+					<Button type="submit" disabled={pending}>
+						Search last 90 days
+					</Button>
 				</form>
 				{pending ? <p role="status">Reading mailbox…</p> : null}
 				{error ? <p role="alert">{error}</p> : null}
 				{preview ? (
 					<article className="grid min-w-0 gap-2">
 						<div>
-							<Button type="button" variant="outline" onClick={() => setPreview(null)}>
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => setPreview(null)}
+							>
 								Back to results
 							</Button>
 						</div>
-						<h3 className="break-words font-medium">{preview.message.subject}</h3>
+						<h3 className="break-words font-medium">
+							{preview.message.subject}
+						</h3>
 						<p className="break-words text-sm text-muted-foreground">
 							{preview.message.from}
 						</p>
@@ -160,12 +186,16 @@ export function MobileMailbox() {
 										</Button>
 										<p className="truncate text-sm text-muted-foreground">
 											{folder === "inbox" ? item.from : item.to}
-											{item.date ? ` · ${new Date(item.date).toLocaleDateString()}` : ""}
+											{item.date
+												? ` · ${new Date(item.date).toLocaleDateString()}`
+												: ""}
 										</p>
 									</li>
 								))}
 							</ul>
-						) : <p>No matching messages.</p>
+						) : (
+							<p>No matching messages.</p>
+						)
 					)
 				)}
 			</CardContent>

@@ -29,7 +29,8 @@ export default async function MobileActionsPage() {
 				<PageShellHeading>
 					<PageShellTitle>Mobile CRM Actions</PageShellTitle>
 					<PageShellDescription>
-						Search accounts, review leads, and open business email from your phone.
+						Search accounts, review leads, and open business email from your
+						phone.
 					</PageShellDescription>
 				</PageShellHeading>
 			</PageShellHeader>
@@ -37,7 +38,9 @@ export default async function MobileActionsPage() {
 				{session.user.email.toLowerCase() === "danny@lumenstechnology.com" ? (
 					<MobileMailbox />
 				) : null}
-				<Suspense fallback={<div className="text-sm text-muted-foreground">Loading…</div>}>
+				<Suspense
+					fallback={<div className="text-sm text-muted-foreground">Loading…</div>}
+				>
 					<MobileCrmActions />
 				</Suspense>
 			</PageShellContent>
