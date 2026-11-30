@@ -169,7 +169,10 @@ export class PurelymailImapService
 			...context,
 			ourAddresses: new Set([
 				...context.ourAddresses,
-				...PURELYMAIL_ACCOUNTS.flatMap(({ mailbox, login }) => [mailbox, login]),
+				...PURELYMAIL_ACCOUNTS.flatMap(({ mailbox, login }) => [
+					mailbox,
+					login,
+				]),
 			]),
 		};
 

@@ -93,7 +93,9 @@ export class PurelymailReadController {
 			(candidate) => candidate.mailbox === mailbox,
 		);
 		if (!account) throw new BadRequestException("Unknown mailbox.");
-		const password = this.config.get(account.passwordKey, { infer: true })?.trim();
+		const password = this.config
+			.get(account.passwordKey, { infer: true })
+			?.trim();
 		if (!password) {
 			throw new ServiceUnavailableException("This mailbox is not configured.");
 		}
