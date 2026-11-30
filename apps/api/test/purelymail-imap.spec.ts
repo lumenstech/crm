@@ -15,8 +15,15 @@ describe("Purelymail folder synchronization", () => {
 	it("registers PartWall separately and preserves all three mailbox checkpoints", () => {
 		expect(PURELYMAIL_ACCOUNTS).toContainEqual({
 			mailbox: "info@partwall.com",
+			host: "imappro.zoho.com",
 			businessUnit: "partwall",
-			passwordKey: "PURELYMAIL_PARTWALL_IMAP_PASSWORD",
+			passwordKey: "ZOHO_PARTWALL_IMAP_PASSWORD",
+		});
+		expect(PURELYMAIL_ACCOUNTS).toContainEqual({
+			mailbox: "danny@lumenstechnology.com",
+			host: "imap.purelymail.com",
+			businessUnit: "lumens-technology",
+			passwordKey: "PURELYMAIL_LUMENS_IMAP_PASSWORD",
 		});
 		const all = {
 			"sales@data-gear.com": { sent, inbox },
