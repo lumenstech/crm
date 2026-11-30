@@ -34,7 +34,7 @@ describe("Purelymail folder synchronization", () => {
 		);
 	});
 
-	it("migrates existing checkpoints to Data-Gear and preserves both mailboxes", () => {
+	it("preserves legacy checkpoints and independent mailbox progress", () => {
 		const dataGear = { sent, inbox };
 		const lumens = { sent: null, inbox: { ...inbox, uid: 103 } };
 		expect(readPurelymailMailboxCursors(JSON.stringify(sent))).toEqual({
@@ -43,11 +43,14 @@ describe("Purelymail folder synchronization", () => {
 		expect(readPurelymailMailboxCursors(JSON.stringify(dataGear))).toEqual({
 			"sales@data-gear.com": dataGear,
 		});
-		const both = {
+		const mailboxes = {
 			"sales@data-gear.com": dataGear,
 			"danny@lumenstechnology.com": lumens,
+			"info@partwall.com": { sent, inbox: { ...inbox, uid: 260 } },
 		};
-		expect(readPurelymailMailboxCursors(JSON.stringify(both))).toEqual(both);
+		expect(readPurelymailMailboxCursors(JSON.stringify(mailboxes))).toEqual(
+			mailboxes,
+		);
 	});
 
 	it("keeps Inbox and legacy Sent identities distinct without a Message-ID", async () => {

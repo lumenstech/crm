@@ -4,6 +4,7 @@ export const PURELYMAIL_IMAP = {
 	secure: true,
 	mailbox: "sales@data-gear.com",
 	lumensMailbox: "danny@lumenstechnology.com",
+	partwallMailbox: "info@partwall.com",
 	inbox: "INBOX",
 	source: "purelymail" as const,
 	maxMessagesPerTick: 50,
@@ -22,11 +23,19 @@ export const PURELYMAIL_ACCOUNTS = [
 		mailbox: PURELYMAIL_IMAP.mailbox,
 		businessUnit: "data-gear",
 		passwordKey: "PURELYMAIL_IMAP_PASSWORD",
+		ownerEmail: null,
 	},
 	{
 		mailbox: PURELYMAIL_IMAP.lumensMailbox,
 		businessUnit: "lumens-technology",
 		passwordKey: "PURELYMAIL_LUMENS_IMAP_PASSWORD",
+		ownerEmail: PURELYMAIL_IMAP.lumensMailbox,
+	},
+	{
+		mailbox: PURELYMAIL_IMAP.partwallMailbox,
+		businessUnit: "partwall",
+		passwordKey: "PURELYMAIL_PARTWALL_IMAP_PASSWORD",
+		ownerEmail: PURELYMAIL_IMAP.lumensMailbox,
 	},
 ] as const;
 

@@ -179,8 +179,7 @@ export class PurelymailImapService
 			);
 			if (
 				!unit ||
-				(account.mailbox === PURELYMAIL_IMAP.lumensMailbox &&
-					this.userEmail !== account.mailbox)
+				(account.ownerEmail && this.userEmail !== account.ownerEmail)
 			) {
 				this.accountFailed(account, summary);
 				continue;
@@ -192,6 +191,11 @@ export class PurelymailImapService
 			cursors[account.mailbox] = progress;
 			try {
 				await this.syncAccount(account, progress, row, mailboxContext, summary);
+				this.logger.log({
+					message: "Purelymail mailbox sync completed",
+					mailbox: account.mailbox,
+					businessUnit: account.businessUnit,
+				});
 			} catch {
 				this.accountFailed(account, summary);
 			}

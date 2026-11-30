@@ -19,6 +19,7 @@ export type PurelymailFolderCursors = z.infer<typeof cursorsSchema>;
 const mailboxCursorsSchema = z.object({
 	[PURELYMAIL_IMAP.mailbox]: cursorsSchema.optional(),
 	[PURELYMAIL_IMAP.lumensMailbox]: cursorsSchema.optional(),
+	[PURELYMAIL_IMAP.partwallMailbox]: cursorsSchema.optional(),
 });
 
 export function readPurelymailMailboxCursors(

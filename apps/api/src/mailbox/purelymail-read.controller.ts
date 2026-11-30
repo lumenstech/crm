@@ -22,21 +22,26 @@ import { z } from "zod";
 import type { EnvironmentVariables } from "../config/env.validation";
 import { isOwnedMailboxExcluded } from "../config/mailbox-exclusion";
 import type { RawBodyRequest } from "../create-app";
-import { PURELYMAIL_IMAP } from "./purelymail-imap.config";
+import { PURELYMAIL_ACCOUNTS, PURELYMAIL_IMAP } from "./purelymail-imap.config";
 import {
 	createPurelymailClient,
 	discoverSentFolder,
 } from "./purelymail-imap.service";
 
 const folder = z.enum(["inbox", "sent"]);
+const mailboxInput = z
+	.enum([PURELYMAIL_IMAP.lumensMailbox, PURELYMAIL_IMAP.partwallMailbox])
+	.default(PURELYMAIL_IMAP.lumensMailbox);
 const requestSchema = z.discriminatedUnion("action", [
 	z.object({
 		action: z.literal("search"),
+		mailbox: mailboxInput,
 		folder,
 		query: z.string().trim().max(160),
 	}),
 	z.object({
 		action: z.literal("read"),
+		mailbox: mailboxInput,
 		folder,
 		uid: z.number().int().positive().max(4_294_967_295),
 		uidValidity: z.string().regex(/^[1-9]\d{0,9}$/),
@@ -74,16 +79,23 @@ export class PurelymailReadController {
 			? await auth.api.getSession({ headers: new Headers({ cookie }) })
 			: null;
 		if (!session) throw new UnauthorizedException();
-		const mailbox = PURELYMAIL_IMAP.lumensMailbox;
+		const ownerEmail = session.user.email.toLowerCase();
+		if (ownerEmail !== PURELYMAIL_IMAP.lumensMailbox) {
+			throw new ForbiddenException();
+		}
+		const input = parseRequest(request.rawBody);
+		const { mailbox } = input;
+		const account = PURELYMAIL_ACCOUNTS.find(
+			(candidate) => candidate.mailbox === mailbox,
+		);
 		if (
-			session.user.email.toLowerCase() !== mailbox ||
+			account?.ownerEmail !== ownerEmail ||
 			isOwnedMailboxExcluded(session.user.id, PURELYMAIL_IMAP.source, mailbox)
 		) {
 			throw new ForbiddenException();
 		}
-		const input = parseRequest(request.rawBody);
 		const password = this.config
-			.get("PURELYMAIL_LUMENS_IMAP_PASSWORD", { infer: true })
+			.get(account.passwordKey, { infer: true })
 			?.trim();
 		if (!password) {
 			throw new ServiceUnavailableException("Purelymail is not configured.");
