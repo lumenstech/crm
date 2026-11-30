@@ -223,6 +223,10 @@ export class ThreadWriterService {
 								activity: { select: { id: true } },
 							},
 						});
+				const providerThreadConflict = !repair
+					? await findProviderThreadConflict(tx, options, parsed)
+					: null;
+				if (providerThreadConflict) return providerThreadConflict;
 				if (
 					existingRoot &&
 					options.providerThreadId &&
@@ -550,6 +554,46 @@ export class ThreadWriterService {
 			occurredAt: activity.occurredAt ?? summary.lastMessageAt,
 		};
 	}
+}
+
+async function findProviderThreadConflict(
+	tx: Prisma.TransactionClient,
+	options: ThreadWriteOptions,
+	parsed: IncomingMessage,
+): Promise<{
+	kind: "conflict";
+	activityId: string | null;
+	companyId: string | null;
+	contactId: string | null;
+	reason: string;
+} | null> {
+	if (!options.providerThreadId) return null;
+
+	const existing = await tx.emailThread.findUnique({
+		where: {
+			provider_mailbox_providerThreadId: {
+				provider: options.origin,
+				mailbox: options.mailbox,
+				providerThreadId: options.providerThreadId,
+			},
+		},
+		select: {
+			rootMessageId: true,
+			companyId: true,
+			contactId: true,
+			activity: { select: { id: true } },
+		},
+	});
+	if (!existing || existing.rootMessageId === parsed.rootId) return null;
+
+	return {
+		kind: "conflict",
+		activityId: existing.activity?.id ?? null,
+		companyId: existing.companyId,
+		contactId: existing.contactId,
+		reason:
+			"The provider thread ID is already linked to a different canonical thread.",
+	};
 }
 
 function providerMessageWhere(

@@ -20,6 +20,9 @@ const person = `buyer@${domain}`;
 const rootId = `<root-${suffix}@mail.test>`;
 const movedRoot = `outlook-conversation:${suffix}`;
 const provenanceRoot = `<provenance-${suffix}@mail.test>`;
+const providerRoot = `<provider-${suffix}@mail.test>`;
+const providerCollisionRoot = `<provider-collision-${suffix}@mail.test>`;
+const providerThreadId = `purelymail-rfc:provider-${suffix}@mail.test`;
 
 const agent = {
 	contactCreated: async () => true,
@@ -61,7 +64,17 @@ function message(
 
 async function clean() {
 	await db.emailThread.deleteMany({
-		where: { rootMessageId: { in: [rootId, movedRoot, provenanceRoot] } },
+		where: {
+			rootMessageId: {
+				in: [
+					rootId,
+					movedRoot,
+					provenanceRoot,
+					providerRoot,
+					providerCollisionRoot,
+				],
+			},
+		},
 	});
 	await db.contact.deleteMany({ where: { email: person } });
 	await db.company.deleteMany({ where: { domain } });
@@ -205,6 +218,39 @@ describe("storing a synced email", () => {
 
 		expect(thread?.messageCount).toBe(2);
 		expect(thread?.activity).not.toBeNull();
+	});
+
+	it("classifies a provider thread collision without aborting the sync", async () => {
+		const context = await threads.context();
+		const first = await threads.storeDetailed(
+			row,
+			{ mailbox, origin: "purelymail", providerThreadId },
+			message(
+				`<provider-first-${suffix}@mail.test>`,
+				new Date("2026-01-04T10:00:00Z"),
+				providerRoot,
+			),
+			context,
+		);
+		expect(first.status).toBe("stored");
+
+		const collision = await threads.storeDetailed(
+			row,
+			{ mailbox, origin: "purelymail", providerThreadId },
+			message(
+				`<provider-collision-${suffix}@mail.test>`,
+				new Date("2026-01-04T11:00:00Z"),
+				providerCollisionRoot,
+			),
+			context,
+		);
+
+		expect(collision.status).toBe("conflict");
+		expect(
+			await db.emailMessage.count({
+				where: { rfcMessageId: `<provider-collision-${suffix}@mail.test>` },
+			}),
+		).toBe(0);
 	});
 
 	it("repairs the thread the message is already on when the root id has moved", async () => {

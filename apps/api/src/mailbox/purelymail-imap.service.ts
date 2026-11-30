@@ -65,6 +65,7 @@ export type PurelymailPollSummary = {
 	processed: number;
 	unresolved: number;
 	duplicates: number;
+	conflicts: number;
 	failed: number;
 	evidence: PurelymailMessageEvidence[];
 };
@@ -141,6 +142,7 @@ export class PurelymailImapService
 			processed: summary.processed,
 			unresolved: summary.unresolved,
 			duplicates: summary.duplicates,
+			conflicts: summary.conflicts,
 			failed: summary.failed,
 		});
 	}
@@ -385,6 +387,7 @@ export class PurelymailImapService
 		};
 		if (result.status === "stored") summary.processed += 1;
 		if (result.status === "duplicate") summary.duplicates += 1;
+		if (result.status === "conflict") summary.conflicts += 1;
 		if (result.status === "unresolved") {
 			summary.unresolved += 1;
 			const disposition = await this.db.mailboxSyncDisposition.upsert({
@@ -555,6 +558,7 @@ function emptySummary(
 		processed: 0,
 		unresolved: 0,
 		duplicates: 0,
+		conflicts: 0,
 		failed: 0,
 		evidence: [],
 	};
