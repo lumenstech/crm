@@ -12,12 +12,24 @@ const sent = { folder: "Sent", uidValidity: "123", uid: 42 };
 const inbox = { folder: "INBOX", uidValidity: "321", uid: 74 };
 
 describe("Purelymail folder synchronization", () => {
-	it("registers PartWall separately and preserves all three mailbox checkpoints", () => {
+	it("uses the dedicated Gmail login and credential for PartWall", () => {
 		expect(PURELYMAIL_ACCOUNTS).toContainEqual({
 			mailbox: "info@partwall.com",
+			login: "partwall0@gmail.com",
+			host: "imap.gmail.com",
 			businessUnit: "partwall",
-			passwordKey: "PURELYMAIL_PARTWALL_IMAP_PASSWORD",
+			passwordKey: "GMAIL_PARTWALL_IMAP_APP_PASSWORD",
 		});
+		expect(PURELYMAIL_ACCOUNTS).toContainEqual({
+			mailbox: "danny@lumenstechnology.com",
+			login: "danny@lumenstechnology.com",
+			host: "imap.purelymail.com",
+			businessUnit: "lumens-technology",
+			passwordKey: "PURELYMAIL_LUMENS_IMAP_PASSWORD",
+		});
+	});
+
+	it("preserves all three independent mailbox checkpoints", () => {
 		const all = {
 			"sales@data-gear.com": { sent, inbox },
 			"danny@lumenstechnology.com": { sent: null, inbox },

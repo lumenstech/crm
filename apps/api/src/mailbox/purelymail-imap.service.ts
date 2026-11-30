@@ -169,7 +169,7 @@ export class PurelymailImapService
 			...context,
 			ourAddresses: new Set([
 				...context.ourAddresses,
-				...PURELYMAIL_ACCOUNTS.map((account) => account.mailbox),
+				...PURELYMAIL_ACCOUNTS.flatMap(({ mailbox, login }) => [mailbox, login]),
 			]),
 		};
 
@@ -179,8 +179,8 @@ export class PurelymailImapService
 			);
 			if (
 				!unit ||
-				(account.mailbox === PURELYMAIL_IMAP.lumensMailbox &&
-					this.userEmail !== account.mailbox)
+				(account.mailbox !== PURELYMAIL_IMAP.mailbox &&
+					this.userEmail !== PURELYMAIL_IMAP.lumensMailbox)
 			) {
 				this.accountFailed(account, summary);
 				continue;
@@ -228,7 +228,7 @@ export class PurelymailImapService
 		context: Awaited<ReturnType<ThreadWriterService["context"]>>,
 		summary: PurelymailPollSummary,
 	): Promise<void> {
-		const client = createPurelymailClient(account.mailbox, account.password);
+		const client = createMailboxImapClient(account, account.password);
 
 		try {
 			await client.connect();
@@ -415,16 +415,16 @@ export class PurelymailImapService
 	}
 }
 
-export function createPurelymailClient(
-	mailbox: PurelymailAccount["mailbox"],
+export function createMailboxImapClient(
+	account: PurelymailAccount,
 	password: string,
 ): ImapFlow {
 	return new ImapFlow({
-		host: PURELYMAIL_IMAP.host,
+		host: account.host,
 		port: PURELYMAIL_IMAP.port,
 		secure: PURELYMAIL_IMAP.secure,
-		servername: PURELYMAIL_IMAP.host,
-		auth: { user: mailbox, pass: password },
+		servername: account.host,
+		auth: { user: account.login, pass: password },
 		disableAutoIdle: true,
 		logger: false,
 		connectionTimeout: PURELYMAIL_IMAP.connectionTimeoutMs,
@@ -445,7 +445,7 @@ export async function discoverSentFolder(client: ImapFlow): Promise<string> {
 		/(^|[./ ])sent($|[./ ])?/i.test(folder.path),
 	);
 	if (fallback) return fallback.path;
-	throw new Error("Purelymail did not advertise a Sent folder.");
+	throw new Error("The mail server did not advertise a Sent folder.");
 }
 
 class MissingPurelymailSender extends Error {}
