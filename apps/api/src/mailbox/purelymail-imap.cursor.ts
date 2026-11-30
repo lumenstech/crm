@@ -14,7 +14,29 @@ const cursorsSchema = z.object({
 
 export type PurelymailCursor = z.infer<typeof cursorSchema>;
 
-export function readPurelymailCursors(value: string | null) {
+export type PurelymailFolderCursors = z.infer<typeof cursorsSchema>;
+
+const mailboxCursorsSchema = z.object({
+	[PURELYMAIL_IMAP.mailbox]: cursorsSchema.optional(),
+	[PURELYMAIL_IMAP.lumensMailbox]: cursorsSchema.optional(),
+});
+
+export function readPurelymailMailboxCursors(
+	value: string | null,
+): z.infer<typeof mailboxCursorsSchema> {
+	if (!value) return {};
+	try {
+		const current = mailboxCursorsSchema.safeParse(JSON.parse(value));
+		if (current.success && Object.keys(current.data).length > 0) {
+			return current.data;
+		}
+		return { [PURELYMAIL_IMAP.mailbox]: readPurelymailCursors(value) };
+	} catch {
+		return {};
+	}
+}
+
+export function readPurelymailCursors(value: string | null): PurelymailFolderCursors {
 	const empty = { sent: null, inbox: null };
 	if (!value) return empty;
 	try {

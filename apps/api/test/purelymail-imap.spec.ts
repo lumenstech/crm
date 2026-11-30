@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
 	currentPurelymailUid,
 	readPurelymailCursors,
+	readPurelymailMailboxCursors,
 	selectPurelymailUids,
 } from "../src/mailbox/purelymail-imap.cursor";
 import { parseIncomingMessage } from "../src/mailbox/purelymail-imap.service";
@@ -31,6 +32,22 @@ describe("Purelymail folder synchronization", () => {
 		);
 	});
 
+	it("migrates existing checkpoints to Data-Gear and preserves both mailboxes", () => {
+		const dataGear = { sent, inbox };
+		const lumens = { sent: null, inbox: { ...inbox, uid: 103 } };
+		expect(readPurelymailMailboxCursors(JSON.stringify(sent))).toEqual({
+			"sales@data-gear.com": { sent, inbox: null },
+		});
+		expect(readPurelymailMailboxCursors(JSON.stringify(dataGear))).toEqual({
+			"sales@data-gear.com": dataGear,
+		});
+		const both = {
+			"sales@data-gear.com": dataGear,
+			"danny@lumenstechnology.com": lumens,
+		};
+		expect(readPurelymailMailboxCursors(JSON.stringify(both))).toEqual(both);
+	});
+
 	it("keeps Inbox and legacy Sent identities distinct without a Message-ID", async () => {
 		const source = Buffer.from(
 			"From: buyer@example.test\r\nTo: sales@data-gear.com\r\n\r\nPlease quote.\r\n",
@@ -47,5 +64,16 @@ describe("Purelymail folder synchronization", () => {
 		expect(inboxMessage.rfcMessageId).toContain("purelymail-inbox-123-42@");
 		expect(inboxMessage.from.email).toBe("buyer@example.test");
 		expect(inboxMessage.body).toBe("Please quote.");
+		const lumensMessage = await parseIncomingMessage(
+			source,
+			42,
+			"123",
+			undefined,
+			"inbox",
+			"danny@lumenstechnology.com",
+		);
+		expect(lumensMessage.rfcMessageId).toContain(
+			"purelymail-inbox-123-42@lumenstechnology.com",
+		);
 	});
 });
