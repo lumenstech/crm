@@ -10,6 +10,8 @@ import type {
 	ListCompanyOutreachHistoryInput,
 	ListRecordBusinessUnitsInput,
 	ListRecordInteractionsInput,
+	MailboxReadInput,
+	MailboxSearchInput,
 	PreflightOutreachInput,
 	RecordInteractionInput,
 	ReserveOutreachInput,
@@ -22,6 +24,7 @@ type RequestOptions = {
 	method?: "GET" | "POST";
 	query?: Record<string, string | undefined>;
 	body?: JsonValue;
+	authorization?: string;
 };
 
 type InteractionActivityPayload = {
@@ -64,6 +67,22 @@ export class CrmClient {
 
 	search(q: string) {
 		return this.request("/rest/search", { query: { q } });
+	}
+
+	mailboxSearch(input: MailboxSearchInput, authorization: string) {
+		return this.request("/mailbox/purelymail/mcp", {
+			method: "POST",
+			body: { action: "search", ...input },
+			authorization,
+		});
+	}
+
+	mailboxRead(input: MailboxReadInput, authorization: string) {
+		return this.request("/mailbox/purelymail/mcp", {
+			method: "POST",
+			body: { action: "read", ...input },
+			authorization,
+		});
 	}
 
 	ingestSignal(input: { businessUnit: string; signal: IngestSignalInput }) {
@@ -288,6 +307,9 @@ export class CrmClient {
 			accept: "application/json",
 			"x-api-key": this.apiKey,
 		});
+		if (options.authorization) {
+			headers.set("authorization", options.authorization);
+		}
 		if (options.body !== undefined) {
 			headers.set("content-type", "application/json");
 		}
