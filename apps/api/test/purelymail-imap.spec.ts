@@ -27,6 +27,13 @@ describe("Purelymail folder synchronization", () => {
 			businessUnit: "lumens-technology",
 			passwordKey: "PURELYMAIL_LUMENS_IMAP_PASSWORD",
 		});
+		expect(PURELYMAIL_ACCOUNTS).toContainEqual({
+			mailbox: "sales@data-gear.com",
+			login: "sales@data-gear.com",
+			host: "imap.purelymail.com",
+			businessUnit: "data-gear",
+			passwordKey: "PURELYMAIL_IMAP_PASSWORD",
+		});
 	});
 
 	it("preserves all three independent mailbox checkpoints", () => {
