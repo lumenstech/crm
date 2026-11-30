@@ -20,10 +20,13 @@ import type { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { z } from "zod";
 import type { EnvironmentVariables } from "../config/env.validation";
-import { isOwnedMailboxExcluded } from "../config/mailbox-exclusion";
+import {
+	isMailboxExcluded,
+	isOwnedMailboxExcluded,
+} from "../config/mailbox-exclusion";
 import type { RawBodyRequest } from "../create-app";
 import { McpMailboxAuthService } from "./mcp-mailbox-auth.service";
-import { DANNY_PURELYMAIL_MAILBOX } from "./mcp-mailbox-policy";
+import { isDannyMcpMailboxIdentity } from "./mcp-mailbox-policy";
 import { PURELYMAIL_ACCOUNTS, PURELYMAIL_IMAP } from "./purelymail-imap.config";
 import {
 	createMailboxImapClient,
@@ -219,9 +222,15 @@ export class PurelymailReadController {
 	@HttpCode(200)
 	@Post("mcp")
 	async executeMcp(@Req() request: RawBodyRequest) {
-		await this.mcpAuth.requireDanny(request);
+		const identity = await this.mcpAuth.requireDanny(request);
 		const input = parseMcpRequest(request.rawBody);
-		if (input.mailbox.toLowerCase() !== DANNY_PURELYMAIL_MAILBOX) {
+		if (
+			!isDannyMcpMailboxIdentity({
+				email: identity.email,
+				mailbox: input.mailbox,
+			}) ||
+			isMailboxExcluded(identity.userId, PURELYMAIL_IMAP.source, input.mailbox)
+		) {
 			throw new ForbiddenException();
 		}
 		return this.readMailbox(input, {

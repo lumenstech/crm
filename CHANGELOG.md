@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.24.1](https://github.com/lumenstech/crm/compare/v1.24.0...v1.24.1) (2026-11-30)
+
+
+### Fixes
+
+* **mailbox:** allow owner-scoped Data-Gear MCP reads ([fe8defa](https://github.com/lumenstech/crm/commit/fe8defa4cb599b694beb8512138e8a9f1ed6b3b2))
+* **mailbox:** scope Data-Gear read access to authorized owner ([385f334](https://github.com/lumenstech/crm/commit/385f3346143cfb6b6c9bb3eaa29d4d2ecfa31dfd))
+* **mailbox:** scope Data-Gear read access to authorized owner ([3bd4bce](https://github.com/lumenstech/crm/commit/3bd4bce3b8c98e98a4c77e5d9d62693381375569))
+* **mailbox:** scope Data-Gear read access to authorized owner ([edcece0](https://github.com/lumenstech/crm/commit/edcece0dc508d5e36963a6f214bcfd3a30f8fdaf))
+* **mailbox:** scope Data-Gear read access to authorized owner ([9c0f13c](https://github.com/lumenstech/crm/commit/9c0f13c36ec9b630d524eb5f734cf38e1d1d7eda))
+* **mailbox:** scope Data-Gear read access to authorized owner ([481fc20](https://github.com/lumenstech/crm/commit/481fc2009aba38ed610c6c75b1c6ca16bc931dc7))
+
 ## [1.24.0](https://github.com/lumenstech/crm/compare/v1.23.2...v1.24.0) (2026-11-30)
 
 
