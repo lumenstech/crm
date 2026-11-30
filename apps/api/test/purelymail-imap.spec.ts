@@ -80,5 +80,16 @@ describe("Purelymail folder synchronization", () => {
 		expect(lumensMessage.rfcMessageId).toContain(
 			"purelymail-inbox-123-42@lumenstechnology.com",
 		);
+		const partwallMessage = await parseIncomingMessage(
+			source,
+			42,
+			"123",
+			undefined,
+			"inbox",
+			"info@partwall.com",
+		);
+		expect(partwallMessage.rfcMessageId).toContain(
+			"purelymail-inbox-123-42@partwall.com",
+		);
 	});
 });
