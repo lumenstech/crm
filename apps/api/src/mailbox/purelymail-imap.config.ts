@@ -29,11 +29,14 @@ export const PURELYMAIL_ACCOUNTS = [
 		businessUnit: "lumens-technology",
 		passwordKey: "PURELYMAIL_LUMENS_IMAP_PASSWORD",
 	},
-	{
-		mailbox: PURELYMAIL_IMAP.partwallMailbox,
-		businessUnit: "partwall",
-		passwordKey: "PURELYMAIL_PARTWALL_IMAP_PASSWORD",
-	},
 ] as const;
 
 export type PurelymailAccount = (typeof PURELYMAIL_ACCOUNTS)[number];
+
+// PartWall is hosted by Zoho, not Purelymail. Keep its direct reader separate
+// until CRM ingestion supports Zoho provenance and checkpoints.
+export const PARTWALL_ZOHO_IMAP = {
+	mailbox: PURELYMAIL_IMAP.partwallMailbox,
+	host: "imappro.zoho.com",
+	passwordKey: "ZOHO_PARTWALL_IMAP_PASSWORD",
+} as const;

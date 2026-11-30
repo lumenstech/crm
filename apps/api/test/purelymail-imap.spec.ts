@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { PURELYMAIL_ACCOUNTS } from "../src/mailbox/purelymail-imap.config";
+import {
+	PARTWALL_ZOHO_IMAP,
+	PURELYMAIL_ACCOUNTS,
+} from "../src/mailbox/purelymail-imap.config";
 import {
 	currentPurelymailUid,
 	readPurelymailCursors,
@@ -12,11 +15,15 @@ const sent = { folder: "Sent", uidValidity: "123", uid: 42 };
 const inbox = { folder: "INBOX", uidValidity: "321", uid: 74 };
 
 describe("Purelymail folder synchronization", () => {
-	it("registers PartWall separately and preserves all three mailbox checkpoints", () => {
-		expect(PURELYMAIL_ACCOUNTS).toContainEqual({
+	it("keeps PartWall Zoho separate from Purelymail synchronization", () => {
+		expect(PURELYMAIL_ACCOUNTS.map((account) => account.mailbox)).toEqual([
+			"sales@data-gear.com",
+			"danny@lumenstechnology.com",
+		]);
+		expect(PARTWALL_ZOHO_IMAP).toEqual({
 			mailbox: "info@partwall.com",
-			businessUnit: "partwall",
-			passwordKey: "PURELYMAIL_PARTWALL_IMAP_PASSWORD",
+			host: "imappro.zoho.com",
+			passwordKey: "ZOHO_PARTWALL_IMAP_PASSWORD",
 		});
 		const all = {
 			"sales@data-gear.com": { sent, inbox },

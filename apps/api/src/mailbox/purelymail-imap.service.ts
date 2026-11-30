@@ -22,6 +22,7 @@ import {
 	purelymailProviderThreadId,
 } from "./purelymail-identity";
 import {
+	PARTWALL_ZOHO_IMAP,
 	PURELYMAIL_ACCOUNTS,
 	PURELYMAIL_IMAP,
 	type PurelymailAccount,
@@ -419,11 +420,27 @@ export function createPurelymailClient(
 	mailbox: PurelymailAccount["mailbox"],
 	password: string,
 ): ImapFlow {
+	return createReadOnlyImapClient(mailbox, password, PURELYMAIL_IMAP.host);
+}
+
+export function createPartwallZohoClient(password: string): ImapFlow {
+	return createReadOnlyImapClient(
+		PARTWALL_ZOHO_IMAP.mailbox,
+		password,
+		PARTWALL_ZOHO_IMAP.host,
+	);
+}
+
+function createReadOnlyImapClient(
+	mailbox: string,
+	password: string,
+	host: string,
+): ImapFlow {
 	return new ImapFlow({
-		host: PURELYMAIL_IMAP.host,
+		host,
 		port: PURELYMAIL_IMAP.port,
 		secure: PURELYMAIL_IMAP.secure,
-		servername: PURELYMAIL_IMAP.host,
+		servername: host,
 		auth: { user: mailbox, pass: password },
 		disableAutoIdle: true,
 		logger: false,
